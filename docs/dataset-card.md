@@ -29,7 +29,7 @@ size_categories:
 > Nothing in this repository uploads anything — publishing needs the
 > publisher's own Hugging Face credentials and is their decision.
 
-Embedded, retrieval-ready Indian primary law: **23,842,783 chunks** of
+Embedded, retrieval-ready Indian primary law: **25,583,300 chunks** of
 legislation, regulator instruments, Supreme Court judgments and eight High
 Courts' judgments, with dense and sparse vectors, published as zstd parquet
 shards. It exists so that running OpenLaw.in — a free, open-source legal-aid
@@ -168,7 +168,8 @@ search scores wrongly — silently, with no error anywhere.
 | `hc_judgments_v1/telangana` | Telangana | 2,732,387 | 10.4 GiB | ~26 GB |
 | `hc_judgments_v1/rajasthan` | Rajasthan | 2,674,008 | 9.2 GiB | ~25 GB |
 | `hc_judgments_v1/allahabad` | Uttar Pradesh | 2,006,681 | 6.3 GiB | ~19 GB |
-| **Total** | | **23,842,783** | **81 GiB** | **~224 GB** |
+| `hc_judgments_v1/chhattisgarh` | Chhattisgarh | 1,740,517 | 5.8 GiB | ~16 GB |
+| **Total** | | **25,583,300** | **87 GiB** | **~240 GB** |
 
 Download sizes are extrapolated from a measured 3,000-point sample of each
 slice; the Qdrant figures are what each collection actually occupies once
@@ -268,7 +269,7 @@ dangerous.
   any amendment, repeal or judgment after that snapshot. Always verify
   against the official source before relying on anything.
 - **English only.** Non-English chunks were filtered out at build time.
-- **10 of 25 High Courts.** The other 15 are registered in the application
+- **11 of 25 High Courts.** The other 14 are registered in the application
   (so they are *queryable*) but hold **no points** and return nothing.
   Rajasthan, Allahabad, Gujarat and the rest are not here yet; each is
   added as its build finishes.

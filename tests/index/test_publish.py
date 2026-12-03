@@ -88,7 +88,7 @@ def test_measured_per_court_counts_sum_to_the_measured_collection_total() -> Non
     per_court = sum(
         PUBLISHED_POINT_COUNTS[f"hc_judgments_v1/{slug}"] for slug in PUBLISHED_COURT_SLUGS
     )
-    assert per_court == 22_510_400
+    assert per_court == 24_250_917
 
 
 def test_every_target_key_has_a_measured_point_count() -> None:
@@ -114,6 +114,7 @@ def test_default_targets_are_every_collection_and_every_published_court() -> Non
         "hc_judgments_v1/telangana",
         "hc_judgments_v1/rajasthan",
         "hc_judgments_v1/allahabad",
+        "hc_judgments_v1/chhattisgarh",
     ]
 
 
