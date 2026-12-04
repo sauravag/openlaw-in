@@ -1,6 +1,6 @@
 {
   "_comment": "Root of trust for scripts/fetch_corpus.py. `revision` is a Hugging Face commit hash or release tag; `manifests` maps each target key to the SHA-256 of its manifest.json, as printed by scripts/export_corpus.py. Fill both from the publisher's release notes in a reviewed commit. Empty means fetch_corpus.py refuses to download.",
-  "revision": "053b8067da99437ea0c73344c02e2b0d97935d93",
+  "revision": "c55cbd3c85024eed0a6e33aabaa615f3aeaa5b81",
   "manifests": {
     "acts_india_v1": "a9aaa28e7226a31942ca301a9219249403b8d5fd56afd2e85b71341aa80cff8c",
     "sc_judgments_v1": "4f1d1e6413848c33b3e6e2ec5e04ba638cc55fecd3740dba7205a06170aa844c",
@@ -14,6 +14,7 @@
     "hc_judgments_v1/telangana": "df7102b7c080a823a4573fa87c91a6cd1a02d0694572502f4832ad224949180e",
     "hc_judgments_v1/rajasthan": "ee36f9206e333ebf1e4bfb0f6620e23bdfa005fbbacb93dc3b0a663bbfc15376",
     "hc_judgments_v1/allahabad": "1495cb42b036343a19181889f08edee96ee5e4f72992d83cc9202670af0196da",
-    "hc_judgments_v1/chhattisgarh": "7f15460b8b1fb915f531a62a34d4134999a9491abfcd0085a701814e41cbb0b3"
+    "hc_judgments_v1/chhattisgarh": "7f15460b8b1fb915f531a62a34d4134999a9491abfcd0085a701814e41cbb0b3",
+    "hc_judgments_v1/gujarat": "0d5add6f4886cdd8521a7b80e235dad7c41bfec2630c5e0600f0b185ef563c72"
   }
 }

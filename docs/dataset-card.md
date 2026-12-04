@@ -29,8 +29,8 @@ size_categories:
 > Nothing in this repository uploads anything — publishing needs the
 > publisher's own Hugging Face credentials and is their decision.
 
-Embedded, retrieval-ready Indian primary law: **25,583,300 chunks** of
-legislation, regulator instruments, Supreme Court judgments and eight High
+Embedded, retrieval-ready Indian primary law: **26,983,152 chunks** of
+legislation, regulator instruments, Supreme Court judgments and twelve High
 Courts' judgments, with dense and sparse vectors, published as zstd parquet
 shards. It exists so that running OpenLaw.in — a free, open-source legal-aid
 Q&A system for ordinary Indian citizens — does not require ~30 days of local
@@ -169,7 +169,8 @@ search scores wrongly — silently, with no error anywhere.
 | `hc_judgments_v1/rajasthan` | Rajasthan | 2,674,008 | 9.2 GiB | ~25 GB |
 | `hc_judgments_v1/allahabad` | Uttar Pradesh | 2,006,681 | 6.3 GiB | ~19 GB |
 | `hc_judgments_v1/chhattisgarh` | Chhattisgarh | 1,740,517 | 5.8 GiB | ~16 GB |
-| **Total** | | **25,583,300** | **87 GiB** | **~240 GB** |
+| `hc_judgments_v1/gujarat` | Gujarat | 1,399,852 | 5.0 GiB | ~13 GB |
+| **Total** | | **26,983,152** | **92 GiB** | **~254 GB** |
 
 Download sizes are extrapolated from a measured 3,000-point sample of each
 slice; the Qdrant figures are what each collection actually occupies once
@@ -269,9 +270,9 @@ dangerous.
   any amendment, repeal or judgment after that snapshot. Always verify
   against the official source before relying on anything.
 - **English only.** Non-English chunks were filtered out at build time.
-- **11 of 25 High Courts.** The other 14 are registered in the application
+- **12 of 25 High Courts.** The other 13 are registered in the application
   (so they are *queryable*) but hold **no points** and return nothing.
-  Rajasthan, Allahabad, Gujarat and the rest are not here yet; each is
+  Madhya Pradesh, Orissa, Calcutta and the rest are not here yet; each is
   added as its build finishes.
 - **No District or trial court decisions**, and **no consumer fora** (NCDRC
   and the State Commissions).
