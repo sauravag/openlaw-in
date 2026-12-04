@@ -41,7 +41,7 @@ pool can no longer push a carried chunk off the generator's prefix bound.
 import hashlib
 import re
 
-from openlaw.retrieval.context import ChunkKind, RetrievedChunk
+from openlaw.retrieval.context import Authority, ChunkKind, RetrievedChunk
 
 #: Every statute chunk opens with one header line naming the Act and where
 #: that copy came from ("Act: The Parsi Marriage and Divorce Act, 1936 (Act 3
@@ -52,6 +52,16 @@ _ACT_HEADER_PREFIX = "Act:"
 #: How an in-force copy's header line ends; a repealed copy says "Repealed".
 _IN_FORCE_MARKER = "| in force"
 _NON_ALPHANUMERIC = re.compile(r"[^a-z0-9]+")
+
+#: How many of a pool's slots persuasive authority -- another High Court's
+#: reasoning, which does NOT bind the reader -- may occupy. A CEILING, which is
+#: the mirror of `statute_floor`: statutes needed guaranteed slots because
+#: rank-interleaving starved them, and persuasive authority carries the
+#: opposite risk, since 24 other High Courts can outrank the one that binds.
+#:
+#: 2 of 10 is a starting value, not a measured one. Tune it with
+#: `openlaw.evaluation.retrieval_eval` rather than by argument.
+PERSUASIVE_CEILING = 2
 
 
 def _section_body(text: str) -> str:
@@ -113,6 +123,45 @@ def drop_duplicate_provisions(
     )
 
 
+def drop_duplicate_persuasive_cases(
+    chunks: tuple[RetrievedChunk, ...],
+) -> tuple[RetrievedChunk, ...]:
+    """Return `chunks` with all but the highest-ranked chunk of each
+    PERSUASIVE case removed. Order is otherwise kept.
+
+    Deliberately asymmetric, and only ever applied to persuasive authority.
+    For the court that BINDS the reader, several chunks of one judgment are
+    the reasoning they need in full. The persuasive section is a different
+    thing: it answers "what have other courts held", it gets at most
+    `PERSUASIVE_CEILING` slots, and three chunks of one Karnataka judgment
+    would spend every one of them on a single authority.
+
+    `case_id` equality is the key. It cannot detect the same ratio appearing
+    in two DIFFERENT courts -- those are different cases with different ids,
+    and matching them would need near-duplicate text comparison, which this
+    design does not attempt. What it does prevent is one case monopolising
+    the section, which is the way that crowding actually happens.
+    """
+    best_by_case: dict[str, str] = {}
+    for chunk in chunks:
+        if chunk.authority is not Authority.PERSUASIVE:
+            continue
+        if chunk.kind != ChunkKind.JUDGMENT:
+            continue
+        # A judgment payload without a `case_id` cannot be matched to any
+        # other chunk, so it is only ever a duplicate of itself.
+        case = chunk.case_id or f"chunk_id:{chunk.chunk_id}"
+        best_by_case.setdefault(case, chunk.chunk_id)
+    kept = set(best_by_case.values())
+    return tuple(
+        chunk
+        for chunk in chunks
+        if chunk.authority is not Authority.PERSUASIVE
+        or chunk.kind != ChunkKind.JUDGMENT
+        or chunk.chunk_id in kept
+    )
+
+
 def _total_chars(chunks: tuple[RetrievedChunk, ...]) -> int:
     return sum(len(chunk.text) for chunk in chunks)
 
@@ -137,23 +186,56 @@ def select_pool(
     limit: int,
     statute_floor: int,
     max_chars: int | None = None,
+    persuasive_ceiling: int = PERSUASIVE_CEILING,
 ) -> tuple[RetrievedChunk, ...]:
     """Return the final pool from best-first `ranked` chunks.
 
-    See the module docstring for the three steps. `ranked` must already be
-    in fused rank order; the result is a subsequence of it.
+    See the module docstring for the steps. `ranked` must already be in fused
+    rank order; the result is a subsequence of it.
+
+    Seats are handed out in a fixed order, and that order IS the guarantee
+    that persuasive authority can never crowd out authority that binds:
+    statutes up to `statute_floor`, then every binding judgment there is room
+    for, then persuasive authority up to `persuasive_ceiling`. Only slots
+    nobody above has claimed are left for it, and any slot it does not use
+    goes back up the order, never down.
     """
-    deduped = drop_duplicate_provisions(ranked)
+    deduped = drop_duplicate_persuasive_cases(drop_duplicate_provisions(ranked))
     all_statutes = tuple(c for c in deduped if c.kind == ChunkKind.PROVISION)
-    all_judgments = tuple(c for c in deduped if c.kind == ChunkKind.JUDGMENT)
+    judgments_by_authority = tuple(
+        c for c in deduped if c.kind == ChunkKind.JUDGMENT
+    )
+    binding = tuple(
+        c for c in judgments_by_authority if c.authority is Authority.BINDING
+    )
+    persuasive = tuple(
+        c for c in judgments_by_authority if c.authority is Authority.PERSUASIVE
+    )
 
     statute_slots = min(statute_floor, len(all_statutes), limit)
-    judgment_slots = min(limit - statute_slots, len(all_judgments))
-    # Judgments ran short: hand their unused slots back to statutes.
-    statute_slots = min(limit - judgment_slots, len(all_statutes))
+    binding_slots = min(limit - statute_slots, len(binding))
+    persuasive_slots = max(
+        0,
+        min(
+            persuasive_ceiling,
+            len(persuasive),
+            limit - statute_slots - binding_slots,
+        ),
+    )
+    # Hand every unclaimed slot back UP the order -- statutes first, then
+    # binding judgments. Persuasive authority never grows past its ceiling,
+    # so a pool can be short of `limit` while persuasive chunks were left
+    # unseated, and that is the intended trade.
+    spare = limit - statute_slots - binding_slots - persuasive_slots
+    statute_slots += min(spare, len(all_statutes) - statute_slots)
+    spare = limit - statute_slots - binding_slots - persuasive_slots
+    binding_slots += min(spare, len(binding) - binding_slots)
 
     statutes = all_statutes[:statute_slots]
-    judgments = all_judgments[:judgment_slots]
+    # Binding first so the character budget below, which trims from the tail,
+    # drops the authority that does NOT bind the reader before the authority
+    # that does.
+    judgments = binding[:binding_slots] + persuasive[:persuasive_slots]
     if max_chars is not None:
         statutes, judgments = _trim_to_budget(
             statutes, judgments, min(statute_floor, len(statutes)), max_chars

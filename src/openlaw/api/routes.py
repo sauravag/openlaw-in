@@ -4,17 +4,23 @@ Anonymous users get a small free allowance before signup so the first question
 costs no friction -- the people this exists for will not create an account to
 find out whether it helps (`Settings.anonymous_quota`).
 
-**Jurisdiction is deliberately left caller-specified, not wired here.**
-`AskRequest.state` only ever reaches `escalation_footer` (routing to the right
-State Legal Services Authority) and is forwarded to `answer_fn` unchanged.
-This module never calls `openlaw.retrieval.search.search` itself and never
-constructs a `court_codes` filter -- that mapping (which Indian state maps to
+**Jurisdiction is still not wired here, and that decision stands.**
+`AskRequest.state` reaches `escalation_footer` (routing to the right State
+Legal Services Authority) and is forwarded to `answer_fn` unchanged. This
+module never calls `openlaw.retrieval.search.search` itself and never
+constructs a `court_codes` filter: that mapping (which Indian state maps to
 which High Court's `court_code`) belongs to whatever builds the concrete
-`answer_fn`/`Retriever` (Task 5's `build_answer_fn`/`QdrantGraphRetriever`),
-since only that layer touches retrieval at all. The safe default --
-`hc_judgments_v1` excluded unless a caller explicitly asks -- therefore holds
-here by construction: there is no code path in this file that could silently
-merge one state's High Court authority into another state's answer.
+`answer_fn`/`Retriever`, since only that layer touches retrieval at all.
+
+It now EXISTS in that layer -- `openlaw.api.deps._build_search_fn` maps
+`state` through `openlaw.corpus.high_courts.court_codes_for_state` -- so a
+reader who names their state gets their own state's statutes, their own High
+Court's judgments as binding authority, and other High Courts' judgments
+separately labelled as persuasive (`openlaw.retrieval.context.Authority`).
+Nothing about this file changed to make that true, which was the point of
+putting the mapping there: there is still no code path HERE that could
+silently merge one state's High Court authority into another state's answer,
+and a request that names no state is still scoped to nothing at all.
 
 **Quota is checked before `answer_fn` runs, so a refusal never pays for
 retrieval or generation.** `answer_fn` itself still runs its own full,

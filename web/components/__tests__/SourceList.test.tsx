@@ -14,6 +14,7 @@ function card(overrides: Partial<SourceCard> = {}): SourceCard {
     decision_date: null,
     judges: [],
     headnote: null,
+    authority: 'binding',
     ...overrides,
   }
 }
@@ -120,5 +121,56 @@ describe('SourceList', () => {
     render(<SourceList sources={[statute, card({ kind: 'judgment' })]} language="hi" />)
     expect(screen.getByText('अधिनियम या नियम')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'अदालत का फैसला' })).toBeInTheDocument()
+  })
+})
+
+describe('SourceList: authority that does not bind the reader', () => {
+  const persuasive: SourceCard = card({
+    chunk_id: 'kahc-1',
+    source_url: 'https://s3.amazonaws.com/kahc-1',
+    kind: 'judgment',
+    case_id: 'KAHC-2018-1',
+    court_code: '29_3',
+    authority: 'persuasive',
+  })
+
+  it('puts other States rulings under their own heading', () => {
+    render(<SourceList sources={[statute, persuasive]} language="en" />)
+
+    expect(
+      screen.getByRole('region', { name: /other States/i }),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('region', { name: /Where this comes from/i }),
+    ).toBeInTheDocument()
+  })
+
+  it('warns in plain words that they do not apply where the reader lives', () => {
+    render(<SourceList sources={[statute, persuasive]} language="en" />)
+
+    expect(screen.getByText(/do not apply where you live/i)).toBeInTheDocument()
+    // "Persuasive authority" is a term of art a citizen will not know.
+    expect(screen.queryByText(/persuasive authority/i)).not.toBeInTheDocument()
+  })
+
+  it('keeps the binding citation out of the non-binding group', () => {
+    render(<SourceList sources={[statute, persuasive]} language="en" />)
+
+    const otherStates = screen.getByRole('region', { name: /other States/i })
+    expect(otherStates).toHaveTextContent('KAHC-2018-1')
+    expect(otherStates).not.toHaveTextContent('Model Tenancy Act')
+  })
+
+  it('renders exactly as before when nothing is merely persuasive', () => {
+    render(<SourceList sources={[statute, judgment]} language="en" />)
+
+    expect(screen.queryByRole('region', { name: /other States/i })).not.toBeInTheDocument()
+    expect(screen.queryByText(/do not apply where you live/i)).not.toBeInTheDocument()
+  })
+
+  it('warns in the reader own language', () => {
+    render(<SourceList sources={[persuasive]} language="hi" />)
+
+    expect(screen.getByText(/आपके राज्य में लागू नहीं होते/)).toBeInTheDocument()
   })
 })

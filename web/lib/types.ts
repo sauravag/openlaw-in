@@ -15,6 +15,17 @@
 export type ChunkKind = 'provision' | 'judgment'
 
 /**
+ * Whether a citation BINDS the reader's own jurisdiction or is a ruling from
+ * another State's High Court that only persuades. Mirrors
+ * `openlaw.retrieval.context.Authority`, serialised by value.
+ *
+ * Relational, not a property of the judgment: the same ruling arrives as
+ * `binding` for a reader in its own State and `persuasive` for one outside
+ * it, so this value is only meaningful for the answer it came with.
+ */
+export type Authority = 'binding' | 'persuasive'
+
+/**
  * One verified citation of the LAW, safe to render because every retrievable
  * chunk carries a `source_url` by construction (Task 4/5). Mirrors
  * `openlaw.api.schemas.SourceCard`.
@@ -48,6 +59,13 @@ export interface SourceCard {
   decision_date: string | null
   judges: string[]
   headnote: string | null
+  /**
+   * Required, not optional, for the same reason `kind` is: the browser must
+   * never infer whether a citation governs the reader. Showing another
+   * State's ruling as the law that applies is a provenance error, and the
+   * server has always known which it is.
+   */
+  authority: Authority
 }
 
 /**

@@ -5,6 +5,7 @@ from openlaw.answers.escalation import build_hallucination_events
 from openlaw.answers.schema import Claim, DocumentClaim, DraftAnswer
 from openlaw.answers.validate import (
     DocumentCitation,
+    _build_sources,
     DroppedClaim,
     RejectedClaim,
     Source,
@@ -14,7 +15,12 @@ from openlaw.answers.validate import (
     validate_answer,
 )
 from openlaw.documents.context import DocumentContext, DocumentExcerpt
-from openlaw.retrieval.context import ChunkKind, RetrievalContext, RetrievedChunk
+from openlaw.retrieval.context import (
+    Authority,
+    ChunkKind,
+    RetrievalContext,
+    RetrievedChunk,
+)
 
 
 def _chunk(chunk_id: str) -> RetrievedChunk:
@@ -1072,3 +1078,42 @@ def test_a_rejected_claim_cannot_be_attached_to_a_validated_answer() -> None:
 
     with pytest.raises(ValidationError):
         ValidatedAnswer(unverified_summary=None, dropped=(rejected,))  # type: ignore[arg-type]
+
+
+def test_a_source_carries_the_authority_of_the_chunk_it_came_from() -> None:
+    """The label has to survive all the way to the reader. A citation list that
+    shows another State's ruling beside the governing Act, with nothing to
+    distinguish them, undoes the separation the prompt just made."""
+    context = RetrievalContext(
+        query="my tenant stopped paying rent",
+        chunks=(
+            RetrievedChunk(
+                chunk_id="own",
+                text="arrears on the first date of hearing",
+                source_url="https://s3.amazonaws.com/own",
+                score=0.9,
+                kind=ChunkKind.JUDGMENT,
+                case_id="PH-1",
+                court_code="3_22",
+            ),
+            RetrievedChunk(
+                chunk_id="other",
+                text="abandonment is a question of intention",
+                source_url="https://s3.amazonaws.com/other",
+                score=0.8,
+                kind=ChunkKind.JUDGMENT,
+                case_id="KA-1",
+                court_code="29_3",
+                authority=Authority.PERSUASIVE,
+            ),
+        ),
+    )
+    claims = (
+        Claim(text="Arrears must be tendered.", chunk_ids=("own",)),
+        Claim(text="Abandonment turns on intention.", chunk_ids=("other",)),
+    )
+
+    sources = {source.chunk_id: source for source in _build_sources(claims, context)}
+
+    assert sources["own"].authority is Authority.BINDING
+    assert sources["other"].authority is Authority.PERSUASIVE

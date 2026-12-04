@@ -126,24 +126,24 @@ function SourceItem({ source, strings }: { source: SourceCard; strings: UIString
   )
 }
 
-/**
- * The "Where this comes from" section.
- *
- * Every source stays a visible, tappable link to its government URL -- the
- * one thing this product actually promises. Rendered as cards rather than a
- * bare list so each citation is its own tap target and the kind marker has
- * somewhere to live.
- */
-export default function SourceList({ sources, language }: SourceListProps) {
-  if (sources.length === 0) {
-    return null
-  }
-  const strings = getStrings(language)
+/** One titled group of citation cards. */
+function SourceGroup({
+  heading,
+  note,
+  sources,
+  strings,
+}: {
+  heading: string
+  note?: string
+  sources: SourceCard[]
+  strings: UIStrings
+}) {
   return (
-    <section aria-label={strings.sourcesHeading} className="flex flex-col gap-3">
-      <h2 className="text-sm font-bold text-muted">
-        {strings.sourcesHeading}
-      </h2>
+    <section aria-label={heading} className="flex flex-col gap-3">
+      <h2 className="text-sm font-bold text-muted">{heading}</h2>
+      {note !== undefined && (
+        <p className="rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-900">{note}</p>
+      )}
       <ul className="flex flex-col gap-3">
         {sources.map((source) => (
           <li key={source.chunk_id}>
@@ -152,5 +152,62 @@ export default function SourceList({ sources, language }: SourceListProps) {
         ))}
       </ul>
     </section>
+  )
+}
+
+/**
+ * The "Where this comes from" section.
+ *
+ * Every source stays a visible, tappable link to its government URL -- the
+ * one thing this product actually promises. Rendered as cards rather than a
+ * bare list so each citation is its own tap target and the kind marker has
+ * somewhere to live.
+ *
+ * **Citations from other States' High Courts are split into their own group,
+ * under their own heading, with the warning that they do not apply.** A High
+ * Court ruling binds only in its own State; shown in one undifferentiated
+ * list beside the governing Act, a reader has no way to tell which is which,
+ * and the server's whole binding/persuasive distinction is lost at the last
+ * step. The note does not use the words "persuasive authority": that is a
+ * term of art a citizen has no reason to know.
+ *
+ * The groups are omitted, not emptied, when they have nothing in them -- so
+ * an answer with no persuasive citation renders exactly as it always has,
+ * with no stray heading.
+ */
+export default function SourceList({ sources, language }: SourceListProps) {
+  if (sources.length === 0) {
+    return null
+  }
+  const strings = getStrings(language)
+  const binding = sources.filter((source) => source.authority !== 'persuasive')
+  const persuasive = sources.filter((source) => source.authority === 'persuasive')
+
+  if (persuasive.length === 0) {
+    return (
+      <SourceGroup
+        heading={strings.sourcesHeading}
+        sources={binding}
+        strings={strings}
+      />
+    )
+  }
+
+  return (
+    <div className="flex flex-col gap-6">
+      {binding.length > 0 && (
+        <SourceGroup
+          heading={strings.sourcesHeading}
+          sources={binding}
+          strings={strings}
+        />
+      )}
+      <SourceGroup
+        heading={strings.persuasiveSourcesHeading}
+        note={strings.persuasiveSourcesNote}
+        sources={persuasive}
+        strings={strings}
+      />
+    </div>
   )
 }

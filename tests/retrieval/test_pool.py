@@ -7,8 +7,12 @@ of one section (central and state copies of the Parsi Marriage and Divorce
 Act s.32). See `openlaw.retrieval.pool`'s module docstring.
 """
 
-from openlaw.retrieval.context import ChunkKind, RetrievedChunk
-from openlaw.retrieval.pool import provision_dedupe_key, select_pool
+from openlaw.retrieval.context import Authority, ChunkKind, RetrievedChunk
+from openlaw.retrieval.pool import (
+    drop_duplicate_persuasive_cases,
+    provision_dedupe_key,
+    select_pool,
+)
 
 
 def _provision(
@@ -273,3 +277,175 @@ def test_a_reserved_chunk_fresh_search_also_found_keeps_its_fresh_copy() -> None
     )
 
     assert [(c.chunk_id, c.score) for c in chunks] == [("shared", 0.9)]
+
+
+# --- persuasive authority: a ceiling, by the logic statute_floor already uses -
+
+
+def _persuasive(
+    chunk_id: str, score: float, case_id: str | None = None, text: str | None = None
+) -> RetrievedChunk:
+    return RetrievedChunk(
+        chunk_id=chunk_id,
+        text=text if text is not None else f"judgment text {chunk_id}",
+        source_url=f"https://s3.amazonaws.com/{chunk_id}",
+        score=score,
+        kind=ChunkKind.JUDGMENT,
+        case_id=case_id if case_id is not None else f"case-{chunk_id}",
+        court_code="29_3",
+        authority=Authority.PERSUASIVE,
+    )
+
+
+def _authorities(pool: tuple[RetrievedChunk, ...]) -> tuple[int, int]:
+    persuasive = sum(
+        1 for chunk in pool if chunk.authority is Authority.PERSUASIVE
+    )
+    return len(pool) - persuasive, persuasive
+
+
+def test_persuasive_authority_is_capped_by_the_ceiling() -> None:
+    """The mirror of `statute_floor`: rank-interleaving starved statutes until
+    they got guaranteed slots, and persuasive authority carries the opposite
+    risk -- 24 other High Courts can outvote the reader's own."""
+    ranked = _ranked(
+        *(_provision(f"a{i}", 0.9 - i / 100, body=f"section {i}") for i in range(6)),
+        *(_persuasive(f"p{i}", 0.5 - i / 100) for i in range(6)),
+    )
+
+    pool = select_pool(ranked, limit=8, statute_floor=4, persuasive_ceiling=2)
+
+    assert _authorities(pool) == (6, 2)
+
+
+def test_persuasive_authority_never_displaces_a_binding_judgment() -> None:
+    """The anti-goal that would make this feature a failure even if it worked:
+    the reader's own court's rulings pushed out by another state's."""
+    binding = tuple(_judgment(f"b{i}", 0.9 - i / 100) for i in range(8))
+    persuasive = tuple(_persuasive(f"p{i}", 0.89 - i / 100) for i in range(8))
+    ranked = _ranked(*binding, *persuasive)
+
+    pool = select_pool(ranked, limit=8, statute_floor=2, persuasive_ceiling=2)
+
+    assert {chunk.chunk_id for chunk in pool} == {chunk.chunk_id for chunk in binding}
+    assert _authorities(pool) == (8, 0)
+
+
+def test_persuasive_authority_never_displaces_binding_at_any_ceiling() -> None:
+    """A mis-set ceiling must not be able to crowd binding authority out."""
+    binding = tuple(_judgment(f"b{i}", 0.9 - i / 100) for i in range(6))
+    persuasive = tuple(_persuasive(f"p{i}", 0.95 - i / 100) for i in range(6))
+    ranked = _ranked(*binding, *persuasive)
+
+    for ceiling in range(0, 12):
+        pool = select_pool(
+            ranked, limit=6, statute_floor=0, persuasive_ceiling=ceiling
+        )
+        seated = {chunk.chunk_id for chunk in pool}
+        assert {chunk.chunk_id for chunk in binding} <= seated, ceiling
+
+
+def test_persuasive_authority_fills_the_room_binding_authority_leaves() -> None:
+    """The case this feature exists for: a Haryana question whose own Act is
+    damaged and whose own High Court has no ruling -- another court's reasoning
+    is then the only usable authority the corpus holds."""
+    ranked = _ranked(
+        _provision("a1", 0.9),
+        *(_persuasive(f"p{i}", 0.5 - i / 100) for i in range(4)),
+    )
+
+    pool = select_pool(ranked, limit=8, statute_floor=4, persuasive_ceiling=2)
+
+    assert _authorities(pool) == (1, 2)
+
+
+def test_duplicate_persuasive_chunks_of_one_case_collapse_to_one() -> None:
+    """Three chunks of one Karnataka judgment would otherwise spend every
+    persuasive slot on a single authority, when the point of the section is
+    breadth: what OTHER courts have held."""
+    ranked = _ranked(
+        _persuasive("p1", 0.9, case_id="KAR-1"),
+        _persuasive("p2", 0.8, case_id="KAR-1"),
+        _persuasive("p3", 0.7, case_id="KAR-1"),
+        _persuasive("p4", 0.6, case_id="KER-2"),
+    )
+
+    pool = select_pool(ranked, limit=8, statute_floor=0, persuasive_ceiling=2)
+
+    assert [chunk.chunk_id for chunk in pool] == ["p1", "p4"]
+
+
+def test_binding_judgments_of_one_case_are_not_collapsed() -> None:
+    """Deliberately asymmetric: for the court that BINDS the reader, several
+    chunks of one judgment are the reasoning they need in full."""
+    ranked = _ranked(
+        _judgment("b1", 0.9),
+        _judgment("b2", 0.8),
+    )
+    same_case = tuple(
+        chunk.model_copy(update={"case_id": "PH-1"}) for chunk in ranked
+    )
+
+    pool = select_pool(same_case, limit=8, statute_floor=0, persuasive_ceiling=2)
+
+    assert len(pool) == 2
+
+
+def test_the_statute_floor_still_holds_with_persuasive_authority_present() -> None:
+    ranked = _ranked(
+        *(_provision(f"a{i}", 0.5 - i / 100, body=f"section {i}") for i in range(4)),
+        *(_persuasive(f"p{i}", 0.9 - i / 100) for i in range(6)),
+    )
+
+    pool = select_pool(ranked, limit=6, statute_floor=4, persuasive_ceiling=2)
+
+    statutes, _ = _kinds(pool)
+    assert statutes == 4
+    assert _authorities(pool) == (4, 2)
+
+
+def test_a_pool_with_no_persuasive_authority_is_unchanged() -> None:
+    """An unscoped question must behave exactly as it does today."""
+    ranked = _ranked(
+        *(_provision(f"a{i}", 0.9 - i / 100, body=f"section {i}") for i in range(6)),
+        *(_judgment(f"b{i}", 0.5 - i / 100) for i in range(6)),
+    )
+
+    with_ceiling = select_pool(ranked, limit=10, statute_floor=4, persuasive_ceiling=2)
+    without = select_pool(ranked, limit=10, statute_floor=4)
+
+    assert with_ceiling == without
+
+
+def test_the_character_budget_drops_persuasive_authority_first() -> None:
+    """When the context budget bites, the authority that does not bind the
+    reader is the first thing to go."""
+    ranked = _ranked(
+        _provision("a1", 0.95, body="x" * 100),
+        _judgment("b1", 0.9, text="y" * 100),
+        _persuasive("p1", 0.85, text="z" * 100),
+    )
+
+    # 163 + 100 + 100 = 363 characters in all; 263 without the persuasive one.
+    pool = select_pool(
+        ranked, limit=3, statute_floor=1, max_chars=300, persuasive_ceiling=2
+    )
+
+    assert {chunk.chunk_id for chunk in pool} == {"a1", "b1"}
+
+
+def test_a_statute_is_never_treated_as_a_persuasive_case() -> None:
+    """Statutes are scoped by `state` and are never widened to other states,
+    so no statute can legitimately be persuasive. This guard is what keeps
+    that true: a mislabelled provision must not be run through case
+    deduplication, which keys on `case_id` -- a field no provision carries."""
+    mislabelled = tuple(
+        _provision(f"a{i}", 0.9 - i / 100, body=f"section {i}").model_copy(
+            update={"authority": Authority.PERSUASIVE}
+        )
+        for i in range(3)
+    )
+
+    kept = drop_duplicate_persuasive_cases(mislabelled)
+
+    assert len(kept) == 3

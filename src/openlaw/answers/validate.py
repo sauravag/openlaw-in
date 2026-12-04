@@ -146,7 +146,7 @@ from openlaw.answers.schema import (
 from openlaw.api.jurisdictions import INDIAN_STATES_AND_UTS
 from openlaw.documents import DOCUMENT_EXCERPT_PREFIX
 from openlaw.documents.context import EMPTY_DOCUMENT_CONTEXT, DocumentContext
-from openlaw.retrieval.context import ChunkKind, RetrievalContext
+from openlaw.retrieval.context import Authority, ChunkKind, RetrievalContext
 
 logger = logging.getLogger(__name__)
 
@@ -182,6 +182,12 @@ class Source(BaseModel):
     case_id: str | None = None
     court_code: str | None = None
     decision_date: str | None = None
+    #: Whether this authority BINDS the jurisdiction the reader asked about or
+    #: only persuades it -- copied off the chunk, never inferred here.
+    #: Relational, so it is meaningful only for the query that produced it:
+    #: the same judgment is binding for one reader and persuasive for another
+    #: (`openlaw.retrieval.context.Authority`).
+    authority: Authority = Authority.BINDING
     judges: tuple[str, ...] = ()
     headnote: str | None = None
 
@@ -445,6 +451,7 @@ def _build_sources(
                     decision_date=chunk.decision_date,
                     judges=chunk.judges,
                     headnote=chunk.headnote,
+                    authority=chunk.authority,
                 )
             )
 

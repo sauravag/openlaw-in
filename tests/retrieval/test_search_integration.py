@@ -10,6 +10,7 @@ from collections.abc import Iterator
 import httpx
 import pytest
 
+from openlaw.retrieval.context import Authority
 from openlaw.retrieval.query import StubQueryEmbedder
 from openlaw.retrieval.search import (
     ACTS_INDIA_V1,
@@ -99,13 +100,18 @@ def test_hybrid_search_never_writes_to_the_collection(live_client: httpx.Client)
 
 
 @pytest.mark.integration
-def test_hybrid_search_can_scope_to_a_single_high_court(
+def test_hybrid_search_labels_other_high_courts_as_persuasive(
     hc_live_client: httpx.Client,
 ) -> None:
-    """court_codes scopes hits to one jurisdiction -- a Punjab & Haryana query
-    must never surface another High Court's judgments.
+    """court_codes no longer EXCLUDES other High Courts -- it labels them.
 
-    It may, and should, surface statutes: they carry no `court_code` at all, so
+    A High Court judgment binds only within its own state(s), but elsewhere it
+    is still real authority, and where a question has no local ruling it is
+    often the only authority the corpus holds. So the contract is not "no other
+    court appears"; it is the stronger one this asserts: a judgment from any
+    other High Court may appear, and must NEVER be labelled binding.
+
+    Statutes may and should appear too: they carry no `court_code` at all, so
     asserting one on every chunk used to pass only because the `court_code`
     filter was wrongly sent to the statutes collection and silently matched
     nothing there.
@@ -122,4 +128,26 @@ def test_hybrid_search_can_scope_to_a_single_high_court(
     assert result
     for chunk in result:
         assert chunk.source_url
-        assert chunk.court_code not in other_high_courts
+        if chunk.court_code in other_high_courts:
+            assert chunk.authority is Authority.PERSUASIVE, chunk.chunk_id
+        else:
+            assert chunk.authority is Authority.BINDING, chunk.chunk_id
+
+
+@pytest.mark.integration
+def test_the_readers_own_high_court_is_never_labelled_persuasive(
+    hc_live_client: httpx.Client,
+) -> None:
+    """The failure that would matter most to a reader: being told the ruling
+    that governs them is only persuasive elsewhere."""
+    result = search(
+        hc_live_client,
+        QDRANT_URL,
+        "landlord eviction rent arrears",
+        [0.05] * 1024,
+        limit=10,
+        court_codes=("3_22",),
+    )
+    own = [chunk for chunk in result if chunk.court_code == "3_22"]
+    for chunk in own:
+        assert chunk.authority is Authority.BINDING, chunk.chunk_id

@@ -1,8 +1,11 @@
 import pytest
 
+from openlaw.api.jurisdictions import INDIAN_STATES_AND_UTS
 from openlaw.corpus.high_courts import (
     COURT_STATES,
     KNOWN_STATE_SLUGS,
+    court_codes_for_state,
+    state_slug,
     states_for_court_codes,
 )
 from openlaw.corpus.high_courts import (
@@ -105,3 +108,60 @@ def test_states_for_court_codes_unions_the_named_courts() -> None:
     )
     assert states_for_court_codes(None) == frozenset()
     assert states_for_court_codes(("SCI",)) == frozenset()
+
+
+def test_state_slug_normalises_the_api_display_names() -> None:
+    """`AskRequest.state` is a display name ("Jammu and Kashmir"); the corpus
+    keys statutes by slug ("jammu-kashmir"). Three of the 36 allowlist values
+    do not slugify to their corpus slug, and a mismatch fails SILENTLY -- the
+    state filter matches nothing and the answer loses every statute."""
+    assert state_slug("Haryana") == "haryana"
+    assert state_slug("Tamil Nadu") == "tamil-nadu"
+    assert state_slug("Jammu and Kashmir") == "jammu-kashmir"
+    assert state_slug("Andaman and Nicobar Islands") == "andaman-nicobar"
+    assert state_slug("Dadra and Nagar Haveli and Daman and Diu") == (
+        "dadra-nagar-haveli"
+    )
+    assert state_slug(None) is None
+    assert state_slug("Atlantis") is None
+
+
+def test_every_api_allowlist_value_resolves_to_a_corpus_state_slug() -> None:
+    """The silent-failure guard the design names as its top risk: every value
+    `AskRequest.state` accepts must map to a slug the corpus actually uses."""
+    for display in INDIAN_STATES_AND_UTS:
+        slug = state_slug(display)
+        assert slug is not None, display
+        assert slug in KNOWN_STATE_SLUGS, (display, slug)
+
+
+def test_every_api_allowlist_value_maps_to_at_least_one_high_court() -> None:
+    """Every state and union territory falls within some High Court's writ, so
+    no allowlisted state can leave a reader with no binding court at all."""
+    for display in INDIAN_STATES_AND_UTS:
+        assert court_codes_for_state(display), display
+
+
+def test_court_codes_for_state_returns_the_courts_covering_that_state() -> None:
+    assert court_codes_for_state("Haryana") == ("3_22",)
+    assert court_codes_for_state("Punjab") == ("3_22",)
+    assert court_codes_for_state("Chandigarh") == ("3_22",)
+    assert court_codes_for_state("Delhi") == ("7_26",)
+    assert court_codes_for_state("Ladakh") == ("1_12",)
+    assert court_codes_for_state("Lakshadweep") == ("32_4",)
+
+
+def test_court_codes_for_state_is_empty_when_no_state_is_given() -> None:
+    """No state means no jurisdiction, which must leave retrieval exactly as
+    it is today: the High Court collection stays excluded."""
+    assert court_codes_for_state(None) == ()
+    assert court_codes_for_state("Atlantis") == ()
+
+
+def test_court_codes_for_state_round_trips_with_states_for_court_codes() -> None:
+    """The two directions must agree: the courts a state maps to must all
+    claim that state back."""
+    for display in INDIAN_STATES_AND_UTS:
+        codes = court_codes_for_state(display)
+        slug = state_slug(display)
+        assert slug in states_for_court_codes(codes), display

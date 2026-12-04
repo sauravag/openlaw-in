@@ -98,6 +98,64 @@ def states_for_court_codes(court_codes: tuple[str, ...] | None) -> frozenset[str
     )
 
 
+#: The display names whose slug is NOT their corpus `state` slug.
+#: `openlaw.api.schemas.AskRequest.state` carries a display name ("Jammu and
+#: Kashmir"); the corpus keys statutes by slug ("jammu-kashmir"). The other 33
+#: allowlisted names slugify cleanly, so only the exceptions are listed here --
+#: and a mismatch is SILENT, which is why
+#: `tests/corpus/test_high_courts.py` asserts every allowlisted value resolves:
+#: an unmapped name makes the `state` filter match nothing and strips every
+#: statute out of that reader's answer with nothing failing.
+_IRREGULAR_STATE_SLUGS: dict[str, str] = {
+    "Jammu and Kashmir": "jammu-kashmir",
+    "Andaman and Nicobar Islands": "andaman-nicobar",
+    "Dadra and Nagar Haveli and Daman and Diu": "dadra-nagar-haveli",
+}
+
+
+def state_slug(display_name: str | None) -> str | None:
+    """Return the corpus `state` slug for an API state display name.
+
+    None when nothing is named, and None -- never a guess -- when the name is
+    not a jurisdiction the corpus holds law for.
+
+    Deliberately does not import the API's allowlist
+    (`openlaw.api.jurisdictions`): the corpus layer must not depend on the API
+    layer, so the test that walks every allowlisted value is what ties the two
+    vocabularies together.
+    """
+    if not display_name:
+        return None
+    irregular = _IRREGULAR_STATE_SLUGS.get(display_name)
+    if irregular is not None:
+        return irregular
+    slug = display_name.lower().replace(" ", "-")
+    return slug if slug in KNOWN_STATE_SLUGS else None
+
+
+def court_codes_for_state(display_name: str | None) -> tuple[str, ...]:
+    """Return the vaquill `court_code`s of the High Courts whose writ runs in
+    `display_name`, sorted so a request body is deterministic.
+
+    The inverse of `states_for_court_codes`, and the one mapping
+    `openlaw.api.routes`' docstring assigns to the retrieval wiring layer.
+    Empty when no state is named, which keeps an unscoped question behaving
+    exactly as it does today: `openlaw.retrieval.search`'s
+    `_collections_to_search` gate stays shut and no High Court judgment can
+    reach the answer.
+    """
+    slug = state_slug(display_name)
+    if slug is None:
+        return ()
+    return tuple(
+        sorted(
+            court.vaquill_court_code
+            for court in HIGH_COURTS.values()
+            if slug in COURT_STATES[court.slug]
+        )
+    )
+
+
 PUNJAB_AND_HARYANA = HighCourt(
     slug="punjab-and-haryana",
     source_file="in_punjab-and-haryana_judgments.parquet",

@@ -33,7 +33,7 @@ from openlaw.api.schemas import (
     to_response,
 )
 from openlaw.language.pipeline import LocalisedAnswer
-from openlaw.retrieval.context import ChunkKind
+from openlaw.retrieval.context import Authority, ChunkKind
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _LANGUAGES_TS_PATH = _REPO_ROOT / "web" / "lib" / "languages.ts"
@@ -428,3 +428,31 @@ def test_no_state_gap_renders_no_notice() -> None:
     response = to_response(_localised_state_gap(None), "v1", 5, conversation_id=_CONVERSATION)
 
     assert response.answer == "Under the Kerala Act, abandonment is a ground."
+
+
+def test_a_source_card_publishes_whether_the_authority_binds() -> None:
+    """`SourceCard` mirrors `openlaw.answers.validate.Source` field for field.
+    The browser must never have to infer whether a citation governs the reader
+    -- the same class of defect as inferring a citation's kind from its
+    hostname, which is why `kind` is on this shape at all."""
+    card = SourceCard(
+        chunk_id="KAHC_1",
+        source_url="https://s3.amazonaws.com/KAHC_1",
+        kind=ChunkKind.JUDGMENT,
+        case_id="KA-1",
+        court_code="29_3",
+        authority=Authority.PERSUASIVE,
+    )
+    assert card.authority is Authority.PERSUASIVE
+    assert card.model_dump()["authority"] == "persuasive"
+
+
+def test_a_source_card_binds_by_default() -> None:
+    """Every citation produced without a jurisdiction genuinely binds: central
+    statutes, the reader's own state's statutes, and the Supreme Court."""
+    card = SourceCard(
+        chunk_id="a1",
+        source_url="https://indiacode.nic.in/a1",
+        kind=ChunkKind.PROVISION,
+    )
+    assert card.authority is Authority.BINDING

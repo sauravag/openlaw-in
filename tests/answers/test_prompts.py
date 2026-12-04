@@ -7,11 +7,23 @@ from openlaw.answers.history import (
 )
 import pytest
 
-from openlaw.answers.prompts import SYSTEM_PROMPT, build_context_message, build_turn_messages
+from openlaw.answers.prompts import (
+    BINDING_HEADING,
+    PERSUASIVE_HEADING_PREFIX,
+    PERSUASIVE_INSTRUCTION,
+    SYSTEM_PROMPT,
+    build_context_message,
+    build_turn_messages,
+)
 from openlaw.answers.schema import Claim
 from openlaw.documents.context import DocumentContext, DocumentExcerpt
 from openlaw.documents.fence import DOCUMENT_FENCE_OPEN
-from openlaw.retrieval.context import ChunkKind, RetrievalContext, RetrievedChunk
+from openlaw.retrieval.context import (
+    Authority,
+    ChunkKind,
+    RetrievalContext,
+    RetrievedChunk,
+)
 
 
 def _context() -> RetrievalContext:
@@ -257,3 +269,113 @@ def test_prefix_is_byte_stable_across_two_questions_in_one_conversation() -> Non
 
     assert json.dumps(turn_two[:-1]) == json.dumps(turn_three[:-1])
     assert turn_two[-1] != turn_three[-1]
+
+
+# --- persuasive authority: labelled in the PROMPT, not only in the interface -
+
+
+def _mixed_authority_context() -> RetrievalContext:
+    return RetrievalContext(
+        query="my tenant stopped paying rent",
+        chunks=(
+            RetrievedChunk(
+                chunk_id="IND_haryana_rent_13",
+                text="A landlord may apply for eviction for non-payment.",
+                source_url="https://www.indiacode.nic.in/handle/1",
+                score=0.9,
+                kind=ChunkKind.PROVISION,
+                title="Haryana Urban (Control of Rent and Eviction) Act, 1973",
+            ),
+            RetrievedChunk(
+                chunk_id="PHHC_1",
+                text="Arrears must be tendered on the first date of hearing.",
+                source_url="https://s3.amazonaws.com/PHHC_1",
+                score=0.8,
+                kind=ChunkKind.JUDGMENT,
+                case_id="PH-1",
+                court_code="3_22",
+            ),
+            RetrievedChunk(
+                chunk_id="KAHC_1",
+                text="Abandonment of the premises is a question of intention.",
+                source_url="https://s3.amazonaws.com/KAHC_1",
+                score=0.7,
+                kind=ChunkKind.JUDGMENT,
+                case_id="KA-1",
+                court_code="29_3",
+                authority=Authority.PERSUASIVE,
+            ),
+        ),
+    )
+
+
+def test_persuasive_authority_is_rendered_under_its_own_heading() -> None:
+    """If the generator sees a Karnataka case in one undifferentiated block it
+    will write "the High Court has held..." as though it governed Gurgaon. A
+    badge in the interface cannot prevent that -- the label has to be in the
+    prompt the model actually reads."""
+    text = _text_of(build_context_message(_mixed_authority_context(), "Haryana"))
+
+    assert BINDING_HEADING in text
+    assert PERSUASIVE_HEADING_PREFIX in text
+    assert text.index(BINDING_HEADING) < text.index(PERSUASIVE_HEADING_PREFIX)
+
+
+def test_the_persuasive_heading_names_the_state_it_does_not_bind() -> None:
+    """"Persuasive" is a term of art a citizen will not know. The heading must
+    say, in plain words, that it does not apply where they live."""
+    text = _text_of(build_context_message(_mixed_authority_context(), "Haryana"))
+
+    persuasive_block = text[text.index(PERSUASIVE_HEADING_PREFIX):]
+    assert "Haryana" in persuasive_block.splitlines()[0]
+    assert "does not" in persuasive_block.lower()
+
+
+def test_each_chunk_is_rendered_under_the_authority_it_carries() -> None:
+    text = _text_of(build_context_message(_mixed_authority_context(), "Haryana"))
+
+    binding_block, persuasive_block = text.split(PERSUASIVE_HEADING_PREFIX)
+    assert "IND_haryana_rent_13" in binding_block
+    assert "PHHC_1" in binding_block
+    assert "KAHC_1" not in binding_block
+    assert "KAHC_1" in persuasive_block
+
+
+def test_the_prompt_instructs_how_to_cite_persuasive_authority() -> None:
+    """The instruction must arrive in the same turn as the chunks it governs,
+    not only in the cached system prompt."""
+    text = _text_of(build_context_message(_mixed_authority_context(), "Haryana"))
+
+    assert PERSUASIVE_INSTRUCTION in text
+
+
+def test_a_context_with_no_persuasive_authority_renders_exactly_as_before() -> None:
+    """An unscoped question must be unaffected: no headings, no instruction,
+    the same single excerpt list this prompt has always carried."""
+    text = _text_of(build_context_message(_context()))
+
+    assert text.startswith("Source excerpts:")
+    assert BINDING_HEADING not in text
+    assert PERSUASIVE_HEADING_PREFIX not in text
+    assert PERSUASIVE_INSTRUCTION not in text
+
+
+def test_build_turn_messages_carries_the_persuasive_labelling_through() -> None:
+    """`build_context_message` is not what production calls -- this is."""
+    messages = build_turn_messages(
+        _mixed_authority_context(),
+        DocumentContext(excerpts=()),
+        (),
+        "Haryana",
+    )
+    rendered = "\n".join(_text_of(message) for message in messages)
+
+    assert PERSUASIVE_HEADING_PREFIX in rendered
+    assert PERSUASIVE_INSTRUCTION in rendered
+
+
+def test_the_system_prompt_forbids_presenting_persuasive_law_as_governing() -> None:
+    """The anti-goal that would make the whole feature a failure: a persuasive
+    judgment written up as the law that applies to the reader."""
+    assert "persuasive" in SYSTEM_PROMPT.lower()
+    assert "binding" in SYSTEM_PROMPT.lower()

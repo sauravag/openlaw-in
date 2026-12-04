@@ -333,17 +333,21 @@ def test_build_search_fn_forwards_the_question_and_vector_to_search(
 
     seen: dict = {}
 
-    def _fake_search_many(client, qdrant_url, queries, limit, statute_floor, max_chars):
+    def _fake_search_many(
+        client, qdrant_url, queries, limit, statute_floor, max_chars, court_codes
+    ):
         seen.update(
             client=client, qdrant_url=qdrant_url, queries=queries, limit=limit,
             statute_floor=statute_floor, max_chars=max_chars,
+            court_codes=court_codes,
         )
         return ("sentinel",)
 
     monkeypatch.setattr(deps_module, "search_many", _fake_search_many)
 
     search_fn = deps_module._build_search_fn(
-        "fake-client", _settings(qdrant_url="http://q:6333"), "my landlord kept my deposit"
+        "fake-client", _settings(qdrant_url="http://q:6333"),
+        "my landlord kept my deposit", None,
     )
     result = search_fn([0.1, 0.2])
 
@@ -355,6 +359,7 @@ def test_build_search_fn_forwards_the_question_and_vector_to_search(
         "limit": deps_module.RETRIEVAL_LIMIT,
         "statute_floor": deps_module.STATUTE_FLOOR,
         "max_chars": deps_module.RETRIEVAL_MAX_CHARS,
+        "court_codes": (),
     }
 
 
@@ -372,7 +377,9 @@ def test_build_search_fn_searches_the_original_question_and_every_rewrite(
         lambda client, qdrant_url, queries, **kwargs: seen.update(queries=queries) or (),
     )
 
-    search_fn = deps_module._build_search_fn("c", _settings(), "मेरा तलाक का केस")
+    search_fn = deps_module._build_search_fn(
+        "c", _settings(), "मेरा तलाक का केस", None
+    )
     search_fn([0.1], (("speedy disposal of divorce petition", [0.2]),))
 
     assert seen["queries"] == (
@@ -851,3 +858,67 @@ def test_build_rewrite_fn_passes_the_previous_question_as_context() -> None:
     rewrite_fn("what about an appeal?")
 
     assert "my divorce case is stuck" in json.dumps(adapter.calls[0]["messages"])
+
+
+def test_build_search_fn_scopes_retrieval_to_the_readers_own_high_court(
+    monkeypatch,
+) -> None:
+    """`AskRequest.state` has existed and been allowlisted all along, but
+    `openlaw.api.routes`' docstring deliberately left the state -> `court_code`
+    mapping to this layer rather than the API module. This is that mapping.
+
+    Without it `court_codes` was never passed, so `search`'s
+    `_collections_to_search` gate stayed shut and no High Court judgment --
+    binding or persuasive -- could reach any answer.
+    """
+    import openlaw.api.deps as deps_module
+
+    seen: dict = {}
+    monkeypatch.setattr(
+        deps_module,
+        "search_many",
+        lambda client, qdrant_url, queries, **kwargs: seen.update(kwargs) or (),
+    )
+
+    search_fn = deps_module._build_search_fn(
+        "c", _settings(), "my tenant stopped paying rent", "Haryana"
+    )
+    search_fn([0.1])
+
+    assert seen["court_codes"] == ("3_22",)
+
+
+def test_build_search_fn_leaves_an_unscoped_question_unscoped(monkeypatch) -> None:
+    """With no state there is no binding/persuasive line to draw, so retrieval
+    must behave exactly as it did before this feature existed."""
+    import openlaw.api.deps as deps_module
+
+    seen: dict = {}
+    monkeypatch.setattr(
+        deps_module,
+        "search_many",
+        lambda client, qdrant_url, queries, **kwargs: seen.update(kwargs) or (),
+    )
+
+    deps_module._build_search_fn("c", _settings(), "a question", None)([0.1])
+
+    assert seen["court_codes"] == ()
+
+
+def test_build_search_fn_maps_a_union_territory_to_its_high_court(
+    monkeypatch,
+) -> None:
+    """Three allowlisted display names do not slugify to their corpus slug.
+    A reader in Ladakh must still reach the Jammu & Kashmir High Court."""
+    import openlaw.api.deps as deps_module
+
+    seen: dict = {}
+    monkeypatch.setattr(
+        deps_module,
+        "search_many",
+        lambda client, qdrant_url, queries, **kwargs: seen.update(kwargs) or (),
+    )
+
+    deps_module._build_search_fn("c", _settings(), "a question", "Ladakh")([0.1])
+
+    assert seen["court_codes"] == ("1_12",)

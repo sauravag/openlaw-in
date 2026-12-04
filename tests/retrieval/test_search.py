@@ -21,7 +21,7 @@ import httpx
 import pytest
 
 from openlaw.index.sparse import token_index, tokenise
-from openlaw.retrieval.context import ChunkKind
+from openlaw.retrieval.context import Authority, ChunkKind
 from openlaw.retrieval.search import (
     ACTS_INDIA_V1,
     HC_COLLECTION,
@@ -318,9 +318,12 @@ def test_search_includes_the_high_court_collection_for_a_matching_jurisdiction()
         court_codes=("3_22",),
     )
 
-    urls = {url for url, _ in client.requests}
+    urls = [url for url, _ in client.requests]
     assert any(HC_COLLECTION in url for url in urls)
-    assert len(client.requests) == len(SEARCH_COLLECTIONS)
+    # The judgments collection is asked TWICE -- the reader's own High Court
+    # and every other one -- so one request per collection plus one.
+    assert len(client.requests) == len(SEARCH_COLLECTIONS) + 1
+    assert sum(1 for url in urls if HC_COLLECTION in url) == 2
 
 
 def test_search_respects_the_limit_across_merged_collections() -> None:
@@ -850,12 +853,19 @@ def test_a_failing_original_query_still_fails_the_search() -> None:
 
 
 def _requests_by_collection(client: _FakeClient) -> dict[str, dict[str, Any]]:
-    return {
-        collection: body
-        for url, body in client.requests
-        for collection in SEARCH_COLLECTIONS
-        if collection in url
-    }
+    """The FIRST body sent to each collection.
+
+    First, not last: the judgments collection now receives two requests -- the
+    binding `must` one and the persuasive `must_not` one, in that order -- and
+    keying on the last would silently hand every caller here the persuasive
+    request instead of the one they are asserting about.
+    """
+    bodies: dict[str, dict[str, Any]] = {}
+    for url, body in client.requests:
+        for collection in SEARCH_COLLECTIONS:
+            if collection in url:
+                bodies.setdefault(collection, body)
+    return bodies
 
 
 def test_the_court_filter_reaches_only_the_high_court_collection() -> None:
@@ -921,3 +931,201 @@ def test_document_tokenisation_still_keeps_state_names() -> None:
     token here rather than in the query path would silently invalidate every
     sparse vector in the published corpus."""
     assert "haryana" in tokenise("IN THE HIGH COURT OF PUNJAB AND HARYANA")
+
+
+# --- persuasive authority: other High Courts' case law, separately labelled --
+
+
+class _FilterAwareClient:
+    """Answers per collection AND per filter shape, so the two requests sent to
+    the judgments collection can be told apart.
+
+    `_FakeClient` keys only on the collection in the URL, which cannot
+    distinguish the binding (`must`) request from the persuasive (`must_not`)
+    one -- both would get the same canned hits and the merge would silently
+    keep whichever arrived first.
+    """
+
+    def __init__(
+        self,
+        statutes: list[dict[str, Any]] | None = None,
+        supreme: list[dict[str, Any]] | None = None,
+        binding: list[dict[str, Any]] | None = None,
+        persuasive: list[dict[str, Any]] | None = None,
+    ) -> None:
+        self._statutes = statutes or []
+        self._supreme = supreme or []
+        self._binding = binding or []
+        self._persuasive = persuasive or []
+        self.requests: list[tuple[str, dict[str, Any]]] = []
+
+    def post(self, url: str, json: dict[str, Any], timeout: float) -> _FakeResponse:
+        self.requests.append((url, json))
+        if HC_COLLECTION in url:
+            condition = json.get("filter") or {}
+            if "must_not" in condition:
+                return _FakeResponse(self._persuasive)
+            return _FakeResponse(self._binding)
+        if ACTS_INDIA_V1 in url:
+            return _FakeResponse(self._statutes)
+        if SC_COLLECTION in url:
+            return _FakeResponse(self._supreme)
+        return _FakeResponse([])
+
+    def hc_filters(self) -> list[dict[str, Any]]:
+        return [
+            body.get("filter") or {}
+            for url, body in self.requests
+            if HC_COLLECTION in url
+        ]
+
+
+def _hc_point(chunk_id: str, court_code: str, score: float = 0.5) -> dict[str, Any]:
+    return {
+        "score": score,
+        "payload": {
+            "chunk_id": chunk_id,
+            "case_id": f"case-{chunk_id}",
+            "court_code": court_code,
+            "text": f"judgment text {chunk_id}",
+            "source_url": f"https://s3.amazonaws.com/{chunk_id}",
+        },
+    }
+
+
+def test_a_scoped_query_asks_the_judgments_collection_twice() -> None:
+    """Once for the reader's own High Court (`must`) and once for every other
+    High Court (`must_not`).
+
+    Two requests rather than one unfiltered request, because an unfiltered
+    query cannot guarantee the reader's own court any slots at all -- 24 other
+    High Courts outnumber it, and its judgments are the ones that bind.
+    """
+    client = _FilterAwareClient()
+
+    search(client, "http://q", "rent arrears", [0.1] * 1024, limit=8,
+           court_codes=("3_22",))
+
+    filters = client.hc_filters()
+    assert len(filters) == 2
+    binding, persuasive = filters
+    assert binding["must"][0]["key"] == "court_code"
+    assert binding["must"][0]["match"]["any"] == ["3_22"]
+    assert persuasive["must_not"][0]["key"] == "court_code"
+    assert persuasive["must_not"][0]["match"]["any"] == ["3_22"]
+
+
+def test_the_persuasive_request_never_reaches_the_statutes_collection() -> None:
+    """A statute of one state does not apply in another, so the `must_not`
+    widening is for case law ONLY -- the statutes request keeps carrying just
+    its `state` filter."""
+    client = _FilterAwareClient()
+
+    search(client, "http://q", "rent arrears", [0.1] * 1024, limit=8,
+           court_codes=("3_22",))
+
+    statute_bodies = [
+        body for url, body in client.requests if ACTS_INDIA_V1 in url
+    ]
+    assert len(statute_bodies) == 1
+    condition = statute_bodies[0]["filter"]
+    assert "must_not" not in condition
+    assert condition["must"][0]["key"] == "state"
+
+
+def test_an_unscoped_query_asks_for_no_judgments_at_all() -> None:
+    """With no jurisdiction known there is no binding/persuasive line to draw,
+    so the High Court gate stays shut -- including for persuasive authority."""
+    client = _FilterAwareClient(persuasive=[_hc_point("p1", "29_3")])
+
+    result = search(client, "http://q", "rent arrears", [0.1] * 1024, limit=8)
+
+    assert client.hc_filters() == []
+    assert all(chunk.chunk_id != "p1" for chunk in result)
+
+
+def test_other_high_courts_judgments_are_tagged_persuasive() -> None:
+    """The reader asked about Punjab & Haryana; a Karnataka judgment is real
+    authority for them, but it does not bind."""
+    client = _FilterAwareClient(
+        binding=[_hc_point("own", "3_22", score=0.9)],
+        persuasive=[_hc_point("other", "29_3", score=0.9)],
+    )
+
+    result = search(client, "http://q", "rent arrears", [0.1] * 1024, limit=8,
+                    court_codes=("3_22",))
+
+    by_id = {chunk.chunk_id: chunk for chunk in result}
+    assert by_id["own"].authority is Authority.BINDING
+    assert by_id["other"].authority is Authority.PERSUASIVE
+
+
+def test_statutes_and_supreme_court_judgments_always_bind() -> None:
+    """Statutes are already scoped by `state`, and the Supreme Court binds
+    nationwide -- neither can ever be merely persuasive."""
+    client = _FilterAwareClient(
+        statutes=[
+            {
+                "score": 0.5,
+                "payload": {
+                    "chunk_id": "a1",
+                    "text": "provision text",
+                    "source_url": "https://indiacode.nic.in/a1",
+                },
+            }
+        ],
+        supreme=[
+            {
+                "score": 0.5,
+                "payload": {
+                    "chunk_id": "s1",
+                    "case_id": "sc-1",
+                    "text": "supreme court text",
+                    "source_url": "https://s3.amazonaws.com/s1",
+                },
+            }
+        ],
+    )
+
+    result = search(client, "http://q", "rent arrears", [0.1] * 1024, limit=8,
+                    court_codes=("3_22",))
+
+    by_id = {chunk.chunk_id: chunk for chunk in result}
+    assert by_id["a1"].authority is Authority.BINDING
+    assert by_id["s1"].authority is Authority.BINDING
+
+
+def test_search_many_also_splits_binding_from_persuasive_judgments() -> None:
+    """The production path is `search_many` (question plus rewrites), so the
+    split must hold there too -- not only in single-query `search`."""
+    client = _FilterAwareClient(
+        binding=[_hc_point("own", "3_22", score=0.9)],
+        persuasive=[_hc_point("other", "29_3", score=0.9)],
+    )
+
+    result = search_many(
+        client,
+        "http://q",
+        (("rent arrears", [0.1] * 1024), ("eviction notice", [0.2] * 1024)),
+        limit=8,
+        statute_floor=2,
+        court_codes=("3_22",),
+    )
+
+    by_id = {chunk.chunk_id: chunk for chunk in result}
+    assert by_id["own"].authority is Authority.BINDING
+    assert by_id["other"].authority is Authority.PERSUASIVE
+
+
+def test_only_registered_high_court_codes_scope_the_judgments_requests() -> None:
+    """A caller may pass the Supreme Court's code alongside a High Court's.
+    `must_not` must exclude only the High Court, or the persuasive request
+    would be narrowed by a code the collection never carries."""
+    client = _FilterAwareClient()
+
+    search(client, "http://q", "theft", [0.1] * 1024, limit=5,
+           court_codes=("3_22", "SCI"))
+
+    binding, persuasive = client.hc_filters()
+    assert binding["must"][0]["match"]["any"] == ["3_22"]
+    assert persuasive["must_not"][0]["match"]["any"] == ["3_22"]

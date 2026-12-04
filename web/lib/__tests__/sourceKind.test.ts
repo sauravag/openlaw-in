@@ -13,6 +13,7 @@ function card(overrides: Partial<SourceCard> = {}): SourceCard {
     decision_date: null,
     judges: [],
     headnote: null,
+  authority: 'binding' as const,
     ...overrides,
   }
 }

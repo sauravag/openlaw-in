@@ -5,7 +5,7 @@ against. A chunk cannot enter the context without a government source URL, so
 anything the model is permitted to cite is provably attributable.
 """
 
-from enum import Enum
+from enum import Enum, StrEnum
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -15,6 +15,27 @@ class ChunkKind(Enum):
 
     PROVISION = "provision"
     JUDGMENT = "judgment"
+
+
+class Authority(StrEnum):
+    """Whether a chunk BINDS the jurisdiction asked about, or only persuades it.
+
+    Authority is RELATIONAL, not intrinsic: one Karnataka High Court judgment
+    binds a reader in Karnataka and is persuasive for a reader in Haryana. It
+    is therefore a property of the pair (chunk, querying jurisdiction), which
+    is why it is computed per query in `openlaw.retrieval.search` and never
+    stored in a payload -- the corpus is 25.6M chunks, and nothing here needs
+    re-embedding for this distinction to exist.
+
+    A persuasive judgment is real authority, not a weaker search hit: where a
+    question has no local ruling, another High Court's reasoning is often the
+    only authority there is, and advocates argue from it daily. What it must
+    never be is presented as governing law, which is why this label travels
+    all the way into the generator's prompt and not merely into the interface.
+    """
+
+    BINDING = "binding"
+    PERSUASIVE = "persuasive"
 
 
 class RetrievedChunk(BaseModel):
@@ -40,6 +61,13 @@ class RetrievedChunk(BaseModel):
     decision_date: str | None = None
     judges: tuple[str, ...] = ()
     headnote: str | None = None
+    #: Defaults to BINDING because every chunk retrieval can produce without
+    #: knowing a jurisdiction genuinely binds: statutes are already scoped by
+    #: `state`, the Supreme Court binds nationwide, and an unscoped query
+    #: returns no High Court judgment at all. Only the second, `must_not`
+    #: request `openlaw.retrieval.search` sends to the judgments collection
+    #: produces a PERSUASIVE chunk, and it tags them itself.
+    authority: Authority = Authority.BINDING
 
 
 class RetrievalContext(BaseModel):
@@ -54,6 +82,27 @@ class RetrievalContext(BaseModel):
     def chunk_ids(self) -> frozenset[str]:
         """The set of chunk ids a claim may legitimately cite this turn."""
         return frozenset(chunk.chunk_id for chunk in self.chunks)
+
+    @property
+    def binding_chunks(self) -> tuple[RetrievedChunk, ...]:
+        """The chunks that bind the jurisdiction asked about, in rank order."""
+        return tuple(
+            chunk for chunk in self.chunks if chunk.authority is Authority.BINDING
+        )
+
+    @property
+    def persuasive_chunks(self) -> tuple[RetrievedChunk, ...]:
+        """Other High Courts' judgments, in rank order; empty when none was
+        retrieved.
+
+        A VIEW of `chunks`, not a second stored field: `chunks` stays the one
+        ordered source of truth that `chunk_ids` -- and therefore the citation
+        validator -- is computed from, so no chunk can be citable in one
+        grouping and invisible in the other.
+        """
+        return tuple(
+            chunk for chunk in self.chunks if chunk.authority is Authority.PERSUASIVE
+        )
 
     def by_id(self, chunk_id: str) -> RetrievedChunk | None:
         """Return the chunk with `chunk_id`, or None when it was not retrieved."""

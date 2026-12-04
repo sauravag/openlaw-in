@@ -65,6 +65,7 @@ from openlaw.answers.routing import (
 from openlaw.api.app import create_app
 from openlaw.api.auth import _MIN_SECRET_LENGTH
 from openlaw.config import Settings, get_settings
+from openlaw.corpus.high_courts import court_codes_for_state
 from openlaw.db.session import engine_from_settings, session_scope
 from openlaw.graph.connection import graph_driver
 from openlaw.graph.queries import expand_chunks
@@ -264,9 +265,9 @@ class QdrantGraphRetriever:
 
 
 def _build_search_fn(
-    client: httpx.Client, settings: Settings, question: str
+    client: httpx.Client, settings: Settings, question: str, state: str | None
 ) -> SearchFn:
-    """Return a `SearchFn` for one request's `question`.
+    """Return a `SearchFn` for one request's `question` and `state`.
 
     Built fresh per request rather than once at startup, unlike the
     embedder: `openlaw.retrieval.search.search` needs the raw query TEXT
@@ -280,6 +281,21 @@ def _build_search_fn(
     The original query keeps `question` as its sparse text, exactly as
     before; each rewrite is searched with its own text and vector, and
     `search_many` fuses them per collection before the pool is selected.
+
+    **`state` is where jurisdiction enters retrieval, and this is the layer
+    that owns it.** `openlaw.api.routes`' docstring states deliberately that
+    the state -> `court_code` mapping does not belong to the API module but to
+    whatever builds the concrete `answer_fn`/`Retriever`; that is here. Until
+    this argument existed, `AskRequest.state` was validated, allowlisted, and
+    then used for nothing but the escalation footer, so `court_codes` was
+    never passed, `search`'s `_collections_to_search` gate never opened, and
+    no High Court judgment could reach any answer at all.
+
+    An unknown or absent state maps to no courts
+    (`openlaw.corpus.high_courts.court_codes_for_state`), which leaves the
+    query exactly as unscoped as it was before -- never a guess at a
+    jurisdiction, because guessing one would mean telling a reader another
+    state's law governs them.
     """
 
     def search_fn(
@@ -292,6 +308,7 @@ def _build_search_fn(
             limit=RETRIEVAL_LIMIT,
             statute_floor=STATUTE_FLOOR,
             max_chars=RETRIEVAL_MAX_CHARS,
+            court_codes=court_codes_for_state(state),
         )
 
     return search_fn
@@ -555,7 +572,7 @@ def build_conversation_answer_fn(settings: Settings) -> ConversationAnswerFn:
         """
         retriever = QdrantGraphRetriever(
             embedder=embedder,
-            search_fn=_build_search_fn(client, settings, question),
+            search_fn=_build_search_fn(client, settings, question, state),
             expand_fn=expand_fn,
             fetch_fn=fetch_fn,
             rewrite_fn=_build_rewrite_fn(

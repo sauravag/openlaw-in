@@ -1,6 +1,6 @@
 # Persuasive Authority Retrieval — Design
 
-**Status:** draft — awaiting review
+**Status:** approved and built — see "As built" at the end
 **Date:** 2026-12-04
 
 ## Intent
@@ -211,3 +211,56 @@ Not a blocker for the Dec 11 developer launch. **It is a prerequisite for the
 citizen-facing Phase 2 launch**, for the same reason the statute scoping was:
 without it, the answer either omits the only available authority or misstates
 what binds.
+
+## As built
+
+Implemented in full. Every test listed above exists and passes; the
+tokeniser guard was already in place from `3316bf2`. Five decisions differ
+from, or narrow, what this document specified, and they are recorded here
+rather than quietly absorbed.
+
+1. **`DraftAnswer` does not carry the distinction, deliberately.** The design
+   said `DraftAnswer`, `ValidatedAnswer` and `AskResponse` should all carry
+   it. `DraftAnswer` is the generator's own JSON output schema, so putting
+   authority on it would make the one thing this feature must guarantee into
+   something the model asserts — and can get wrong. Authority is computed at
+   retrieval and flows `RetrievedChunk` -> `Source` -> `SourceCard`, never
+   through the model. `ValidatedAnswer` carries it via its `sources`.
+
+2. **Judgment deduplication is narrower than the risk it was aimed at.** The
+   design motivated it with "the same ratio appears in several High Courts".
+   `case_id` equality cannot detect that: the same reasoning in two courts is
+   two cases with two ids, and near-duplicate text matching was declared out
+   of scope. What `drop_duplicate_persuasive_cases` does prevent is one case
+   monopolising the section, which is how crowding actually occurs in the
+   top-ranked hits. **Cross-court duplicate reasoning is NOT handled** and
+   remains open.
+
+3. **The web copy does not name the state.** The design wanted the heading to
+   name the jurisdiction, as the prompt's does. `AskResponse` carries no
+   `state`, and adding one to the response purely for a heading was not worth
+   the wire change: the copy reads "These rulings do not apply where you
+   live", which is unambiguous without it. The PROMPT heading does name the
+   state, which is where the design's reasoning actually bites.
+
+4. **`persuasive_ceiling` is a `select_pool` keyword with a module constant
+   default (`PERSUASIVE_CEILING = 2`), not a `Settings` value.** Nothing needs
+   to vary it per deployment yet.
+
+5. **Jurisdiction plumbing landed in `_build_search_fn`, not in `answer_fn`.**
+   Both are the retrieval wiring layer `routes.py` nominates. `_build_search_fn`
+   was chosen because it is directly testable — nothing in the suite can
+   construct the full production `answer_fn` without a live model stack.
+
+One correctness note the design predicted and that proved real: the
+`AskRequest.state` allowlist and the corpus `state` slugs are different
+vocabularies, and three of the 36 allowlisted names do not slugify to their
+slug (`Jammu and Kashmir` -> `jammu-kashmir`, `Andaman and Nicobar Islands`
+-> `andaman-nicobar`, `Dadra and Nagar Haveli and Daman and Diu` ->
+`dadra-nagar-haveli`). `_IRREGULAR_STATE_SLUGS` maps them explicitly and a
+test walks every allowlisted value, because the failure mode is silent: the
+filter matches nothing and the reader loses every statute.
+
+**Open, and not addressed here:** judgment-caption over-ranking (dense-side
+driven), damaged statute extractions such as the Haryana Act's missing s.13,
+and tuning `PERSUASIVE_CEILING` against `retrieval_eval`.

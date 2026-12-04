@@ -31,6 +31,14 @@ export interface UIStrings {
   genericError: string;
   timeoutError: string;
   sourcesHeading: string;
+  /** Heads the citations that do NOT govern the reader. */
+  persuasiveSourcesHeading: string;
+  /**
+   * Says, in plain words, that the section above does not apply where the
+   * reader lives. "Persuasive authority" is a term of art a citizen has no
+   * reason to know, so the copy never uses it.
+   */
+  persuasiveSourcesNote: string;
   corpusNote: (corpusVersion: string) => string;
   unanswerableSuffix: string;
   quotaRemainingLabel: string;
@@ -214,6 +222,11 @@ const EN: UIStrings = {
   genericError: "Something went wrong. Please try again.",
   timeoutError: "The request took too long. Please check your connection and try again.",
   sourcesHeading: "Where this comes from",
+  persuasiveSourcesHeading: "From other States' High Courts",
+  persuasiveSourcesNote:
+    "These rulings do not apply where you live. They show how courts " +
+    "elsewhere in India have decided similar questions, which can still " +
+    "help you argue your case.",
   corpusNote: (corpusVersion) =>
     `Based on the ${corpusVersion} snapshot of Indian law. Always check the official source before relying on this.`,
   unanswerableSuffix: "You can still get help from a free legal aid lawyer.",
@@ -353,6 +366,11 @@ const HI: UIStrings = {
   genericError: "कुछ गड़बड़ हो गई। कृपया दोबारा प्रयास करें।",
   timeoutError: "अनुरोध में बहुत समय लग गया। कृपया अपना कनेक्शन जाँचें और दोबारा प्रयास करें।",
   sourcesHeading: "यह जानकारी कहाँ से है",
+  persuasiveSourcesHeading: "अन्य राज्यों के उच्च न्यायालयों से",
+  persuasiveSourcesNote:
+    "ये फ़ैसले आपके राज्य में लागू नहीं होते। ये दिखाते हैं कि भारत के " +
+    "अन्य न्यायालयों ने ऐसे ही सवालों पर क्या कहा है, जो आपका पक्ष रखने " +
+    "में मदद कर सकता है।",
   corpusNote: (corpusVersion) =>
     `यह भारतीय कानून के ${corpusVersion} स्नैपशॉट पर आधारित है। इस पर भरोसा करने से पहले हमेशा आधिकारिक स्रोत जाँचें।`,
   unanswerableSuffix: "आप फिर भी एक निःशुल्क कानूनी सहायता वकील से मदद पा सकते हैं।",

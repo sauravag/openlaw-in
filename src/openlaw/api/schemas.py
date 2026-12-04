@@ -33,7 +33,7 @@ from openlaw.answers.escalation import crisis_response as crisis_text
 from openlaw.answers.validate import ValidatedAnswer
 from openlaw.api.jurisdictions import INDIAN_STATES_AND_UTS
 from openlaw.language.pipeline import LocalisedAnswer
-from openlaw.retrieval.context import ChunkKind
+from openlaw.retrieval.context import Authority, ChunkKind
 
 #: Languages the API will actually accept and serve (final review, H4).
 #: Deliberately narrower than `openlaw.language.detect.SUPPORTED_LANGUAGES`
@@ -194,13 +194,23 @@ def _static_text(pairs: dict[str, str], language: str) -> str:
 class AskRequest(BaseModel):
     """A question from a user.
 
-    `state` is used only to route the escalation footer to the right State
-    Legal Services Authority (see `openlaw.answers.escalation.escalation_footer`)
-    and is forwarded to `answer_fn` unchanged. It is deliberately NOT turned
-    into a retrieval `court_codes` filter anywhere in this module -- see
-    `routes.ask`'s docstring for why that decision belongs to the retrieval
-    wiring layer, not the API layer, and why leaving it unwired here is the
-    safe default rather than an oversight.
+    `state` routes the escalation footer to the right State Legal Services
+    Authority (see `openlaw.answers.escalation.escalation_footer`) and is
+    forwarded to `answer_fn` unchanged. It is still deliberately NOT turned
+    into a retrieval `court_codes` filter anywhere in this module: that
+    mapping belongs to the retrieval wiring layer, and lives there
+    (`openlaw.api.deps._build_search_fn` ->
+    `openlaw.corpus.high_courts.court_codes_for_state`). See `routes.ask`'s
+    docstring.
+
+    One consequence worth stating at this boundary: the allowlist below and
+    the corpus's own `state` slugs are two different vocabularies, and three
+    allowlisted names do not slugify to their slug ("Jammu and Kashmir" ->
+    `jammu-kashmir`). A mismatch there fails SILENTLY -- the statutes filter
+    matches nothing and the answer loses every statute -- so
+    `court_codes_for_state` maps the exceptions explicitly and
+    `tests/corpus/test_high_courts.py` walks every value this allowlist
+    accepts.
 
     `state` and `language` are both allowlisted (Task 4 review, H2): `state`
     is interpolated verbatim into `escalation_footer` -- the one sentence
@@ -333,6 +343,14 @@ class SourceCard(BaseModel):
     court_code: str | None = None
     decision_date: str | None = None
     judges: tuple[str, ...] = ()
+    #: Whether this authority BINDS the reader's own jurisdiction or is a
+    #: ruling from another State's High Court that merely persuades. On the
+    #: wire for the same reason `kind` is: the browser must not have to infer
+    #: it, and a citation shown as governing law when it is not is a
+    #: provenance error, not a cosmetic one. Meaningful only for the query
+    #: that produced it -- authority is relational, so the SAME judgment is
+    #: binding for a reader in its own State and persuasive for one outside.
+    authority: Authority = Authority.BINDING
     headnote: str | None = None
 
 
@@ -821,6 +839,7 @@ def to_response(
                 decision_date=source.decision_date,
                 judges=source.judges,
                 headnote=source.headnote,
+                authority=source.authority,
             )
             for source in localised.answer.sources
         ],
