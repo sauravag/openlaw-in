@@ -11,7 +11,13 @@ import httpx
 import pytest
 
 from openlaw.retrieval.query import StubQueryEmbedder
-from openlaw.retrieval.search import ACTS_INDIA_V1, HC_COLLECTION, SC_COLLECTION, search
+from openlaw.retrieval.search import (
+    ACTS_INDIA_V1,
+    HC_COLLECTION,
+    HIGH_COURT_CODES,
+    SC_COLLECTION,
+    search,
+)
 
 QDRANT_URL = "http://127.0.0.1:6333"
 
@@ -97,7 +103,13 @@ def test_hybrid_search_can_scope_to_a_single_high_court(
     hc_live_client: httpx.Client,
 ) -> None:
     """court_codes scopes hits to one jurisdiction -- a Punjab & Haryana query
-    must never surface another High Court's judgments."""
+    must never surface another High Court's judgments.
+
+    It may, and should, surface statutes: they carry no `court_code` at all, so
+    asserting one on every chunk used to pass only because the `court_code`
+    filter was wrongly sent to the statutes collection and silently matched
+    nothing there.
+    """
     result = search(
         hc_live_client,
         QDRANT_URL,
@@ -106,6 +118,8 @@ def test_hybrid_search_can_scope_to_a_single_high_court(
         limit=5,
         court_codes=("3_22",),
     )
+    other_high_courts = HIGH_COURT_CODES - {"3_22"}
+    assert result
     for chunk in result:
-        assert chunk.court_code == "3_22"
         assert chunk.source_url
+        assert chunk.court_code not in other_high_courts

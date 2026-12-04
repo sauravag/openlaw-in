@@ -84,7 +84,11 @@ from typing import Any, Protocol
 
 from pydantic import ValidationError
 
-from openlaw.corpus.high_courts import HIGH_COURTS
+from openlaw.corpus.high_courts import (
+    HIGH_COURTS,
+    KNOWN_STATE_SLUGS,
+    states_for_court_codes,
+)
 from openlaw.index.hc_upsert import HC_COLLECTION
 from openlaw.index.sparse import token_index, tokenise
 from openlaw.index.upsert import SC_COLLECTION
@@ -125,6 +129,25 @@ class _PostClient(Protocol):
     def post(self, url: str, json: dict[str, Any], timeout: float) -> _PostResponse: ...
 
 
+#: Generic words that happen to appear inside a state slug and carry real
+#: meaning of their own ("central government", "West Bengal" aside, "west" alone).
+_GENERIC_STATE_WORDS: frozenset[str] = frozenset(
+    {"central", "west", "north", "south", "east", "nagar", "and"}
+)
+
+#: Place-name tokens dropped from the QUERY side only. Jurisdiction is expressed
+#: structurally -- `court_code` for judgments, `state` for statutes -- so
+#: spending sparse weight on it as well mostly matches judgment captions ("IN THE
+#: HIGH COURT OF PUNJAB AND HARYANA"), which are chunk 0 boilerplate and carry no
+#: reasoning. Never applied to documents: the published corpus's BM25 vectors
+#: were built with the unmodified tokeniser, and dropping a token there would
+#: invalidate every sparse vector in it.
+JURISDICTION_QUERY_TOKENS: frozenset[str] = (
+    frozenset(token for slug in KNOWN_STATE_SLUGS for token in tokenise(slug))
+    - _GENERIC_STATE_WORDS
+)
+
+
 def build_sparse_query_vector(text: str) -> dict[str, list]:
     """Return the QUERY-side sparse vector for `text`.
 
@@ -133,7 +156,7 @@ def build_sparse_query_vector(text: str) -> dict[str, list]:
     so the query side carries no term-frequency information at all. Indices are
     sorted for a deterministic, easily-diffed request body.
     """
-    tokens = set(tokenise(text))
+    tokens = set(tokenise(text)) - JURISDICTION_QUERY_TOKENS
     if not tokens:
         return {"indices": [], "values": []}
     indices = sorted(token_index(token) for token in tokens)
@@ -322,6 +345,44 @@ def _run_across_collections(
     )
 
 
+def _request_for_collection(
+    collection: str, request: dict[str, Any], court_codes: tuple[str, ...] | None
+) -> dict[str, Any]:
+    """Return `request` re-filtered for the one collection it is about to hit.
+
+    The filter a caller's jurisdiction implies is not the same key in every
+    collection, so the shared `court_code` filter built upstream is discarded
+    here and replaced per collection:
+
+    * judgments are scoped by `court_code`;
+    * statutes by `state` -- central law plus the courts' own states, because
+      state legislation is near-identical in wording across states and nothing
+      else distinguishes Maharashtra's Rent Act from Haryana's;
+    * the Supreme Court binds nationwide, so it is never scoped.
+
+    Sending the `court_code` filter to the statutes collection -- which was the
+    behaviour until this function existed -- matched nothing at all, since
+    statute chunks carry no `court_code`. Any caller naming a High Court
+    therefore got an answer with every statute silently removed.
+    """
+    body = {key: value for key, value in request.items() if key != "filter"}
+    if collection == HC_COLLECTION:
+        if court_codes:
+            body["filter"] = {
+                "must": [{"key": "court_code", "match": {"any": list(court_codes)}}]
+            }
+        return body
+    if collection == ACTS_INDIA_V1:
+        states = states_for_court_codes(court_codes)
+        if states:
+            body["filter"] = {
+                "must": [
+                    {"key": "state", "match": {"any": sorted({"central", *states})}}
+                ]
+            }
+    return body
+
+
 def _search_each_collection(
     client: _PostClient,
     qdrant_url: str,
@@ -329,9 +390,14 @@ def _search_each_collection(
     court_codes: tuple[str, ...] | None,
 ) -> list[list[RetrievedChunk]]:
     """Run `request` against every applicable collection, one best-first
-    list per collection."""
+    list per collection, each filtered on its own terms."""
     return [
-        _search_collection(client, qdrant_url, collection, request)
+        _search_collection(
+            client,
+            qdrant_url,
+            collection,
+            _request_for_collection(collection, request, court_codes),
+        )
         for collection in _collections_to_search(court_codes)
     ]
 

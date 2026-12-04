@@ -31,6 +31,73 @@ class HighCourt:
     kanoongpt_court_code: str
 
 
+#: Every `state` value the statutes collection actually uses, read from the live
+#: payloads. A slug not in here cannot match anything, so `COURT_STATES` is
+#: checked against it: a typo would silently drop that state's Acts from every
+#: answer in its own jurisdiction.
+KNOWN_STATE_SLUGS: frozenset[str] = frozenset(
+    {
+        "andaman-nicobar", "andhra-pradesh", "arunachal-pradesh", "assam",
+        "bihar", "central", "chandigarh", "chhattisgarh", "dadra-nagar-haveli",
+        "delhi", "goa", "gujarat", "haryana", "himachal-pradesh",
+        "jammu-kashmir", "jharkhand", "karnataka", "kerala", "ladakh",
+        "lakshadweep", "madhya-pradesh", "maharashtra", "manipur", "meghalaya",
+        "mizoram", "nagaland", "odisha", "puducherry", "punjab", "rajasthan",
+        "sikkim", "tamil-nadu", "telangana", "tripura", "uttar-pradesh",
+        "uttarakhand", "west-bengal",
+    }
+)
+
+#: The states and union territories each High Court's writ runs in, as corpus
+#: `state` slugs. State legislation is near-identical in wording across states --
+#: rent control especially -- so semantic search alone cannot tell Maharashtra's
+#: Rent Act from Haryana's. Retrieval needs this to scope statutes instead.
+COURT_STATES: dict[str, tuple[str, ...]] = {
+    "punjab-and-haryana": ("punjab", "haryana", "chandigarh"),
+    "delhi": ("delhi",),
+    "bombay": ("maharashtra", "goa", "dadra-nagar-haveli"),
+    "karnataka": ("karnataka",),
+    "madras": ("tamil-nadu", "puducherry"),
+    "patna": ("bihar",),
+    "kerala": ("kerala", "lakshadweep"),
+    "telangana": ("telangana",),
+    "rajasthan": ("rajasthan",),
+    "allahabad": ("uttar-pradesh",),
+    "chhattisgarh": ("chhattisgarh",),
+    "gujarat": ("gujarat",),
+    "madhya-pradesh": ("madhya-pradesh",),
+    "orissa": ("odisha",),
+    "jharkhand": ("jharkhand",),
+    "gauhati": ("assam", "nagaland", "mizoram", "arunachal-pradesh"),
+    "andhra-pradesh": ("andhra-pradesh",),
+    "himachal-pradesh": ("himachal-pradesh",),
+    "calcutta": ("west-bengal", "andaman-nicobar"),
+    "uttarakhand": ("uttarakhand",),
+    "jammu-and-kashmir": ("jammu-kashmir", "ladakh"),
+    "tripura": ("tripura",),
+    "manipur": ("manipur",),
+    "meghalaya": ("meghalaya",),
+    "sikkim": ("sikkim",),
+}
+
+
+def states_for_court_codes(court_codes: tuple[str, ...] | None) -> frozenset[str]:
+    """Return the corpus `state` slugs the named High Courts cover.
+
+    Empty when nothing is named, or when the codes name no High Court (the
+    Supreme Court's own code binds nationwide, so it scopes nothing).
+    """
+    if not court_codes:
+        return frozenset()
+    wanted = set(court_codes)
+    return frozenset(
+        state
+        for court in HIGH_COURTS.values()
+        if court.vaquill_court_code in wanted
+        for state in COURT_STATES[court.slug]
+    )
+
+
 PUNJAB_AND_HARYANA = HighCourt(
     slug="punjab-and-haryana",
     source_file="in_punjab-and-haryana_judgments.parquet",

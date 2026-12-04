@@ -844,3 +844,80 @@ def test_a_failing_original_query_still_fails_the_search() -> None:
             (("raw question", [0.1] * 1024), ("speedy disposal", [0.2] * 1024)),
             limit=16, statute_floor=8,
         )
+
+
+# --- per-collection filters: a court filter must not reach the statutes -------
+
+
+def _requests_by_collection(client: _FakeClient) -> dict[str, dict[str, Any]]:
+    return {
+        collection: body
+        for url, body in client.requests
+        for collection in SEARCH_COLLECTIONS
+        if collection in url
+    }
+
+
+def test_the_court_filter_reaches_only_the_high_court_collection() -> None:
+    """Statute chunks carry no `court_code`, so sending that filter to the
+    statutes collection matched nothing: scoping a query to a High Court used
+    to delete every statute from the answer."""
+    client = _FakeClient({})
+    search(
+        client, "http://q", "rent arrears", [0.1] * 1024, limit=8, court_codes=("3_22",)
+    )
+
+    bodies = _requests_by_collection(client)
+    assert bodies[HC_COLLECTION]["filter"]["must"][0]["key"] == "court_code"
+    assert "court_code" not in str(bodies[ACTS_INDIA_V1].get("filter", {}))
+    assert "filter" not in bodies[SC_COLLECTION]
+
+
+def test_statutes_are_scoped_to_central_law_and_the_courts_own_states() -> None:
+    """State rent-control Acts are near-identical in wording, so nothing but a
+    jurisdiction filter stops Maharashtra's Act answering a Haryana question."""
+    client = _FakeClient({})
+    search(
+        client, "http://q", "rent arrears", [0.1] * 1024, limit=8, court_codes=("3_22",)
+    )
+
+    condition = _requests_by_collection(client)[ACTS_INDIA_V1]["filter"]["must"][0]
+    assert condition["key"] == "state"
+    assert set(condition["match"]["any"]) == {
+        "central",
+        "punjab",
+        "haryana",
+        "chandigarh",
+    }
+
+
+def test_an_unscoped_query_leaves_statutes_unfiltered() -> None:
+    client = _FakeClient({})
+    search(client, "http://q", "rent arrears", [0.1] * 1024, limit=8, court_codes=None)
+    assert "filter" not in _requests_by_collection(client)[ACTS_INDIA_V1]
+
+
+# --- sparse query: jurisdiction is a filter, not a search term ---------------
+
+
+def test_state_names_are_dropped_from_the_sparse_query() -> None:
+    """Jurisdiction is expressed structurally by the filters above. Spending
+    sparse weight on it instead matches judgment captions ("IN THE HIGH COURT
+    OF PUNJAB AND HARYANA"), which carry no reasoning."""
+    sparse = build_sparse_query_vector("rent arrears in haryana")
+    assert token_index("haryana") not in sparse["indices"]
+    assert token_index("rent") in sparse["indices"]
+
+
+def test_court_words_survive_the_sparse_query() -> None:
+    """`contempt of court` is a legal concept, not jurisdiction noise."""
+    sparse = build_sparse_query_vector("contempt of court")
+    assert token_index("contempt") in sparse["indices"]
+    assert token_index("court") in sparse["indices"]
+
+
+def test_document_tokenisation_still_keeps_state_names() -> None:
+    """The corpus's BM25 vectors were built with this tokeniser. Dropping a
+    token here rather than in the query path would silently invalidate every
+    sparse vector in the published corpus."""
+    assert "haryana" in tokenise("IN THE HIGH COURT OF PUNJAB AND HARYANA")

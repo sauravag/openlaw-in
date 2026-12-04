@@ -1,6 +1,11 @@
 import pytest
 
 from openlaw.corpus.high_courts import (
+    COURT_STATES,
+    KNOWN_STATE_SLUGS,
+    states_for_court_codes,
+)
+from openlaw.corpus.high_courts import (
     DELHI,
     HIGH_COURTS,
     PUNJAB_AND_HARYANA,
@@ -79,3 +84,24 @@ def test_high_court_dataclass_holds_all_four_fields() -> None:
     assert (court.slug, court.source_file, court.vaquill_court_code, court.kanoongpt_court_code) == (
         "x", "f.parquet", "1_1", "1~1",
     )
+
+
+def test_every_registered_court_declares_its_states() -> None:
+    assert set(COURT_STATES) == set(HIGH_COURTS)
+
+
+def test_every_mapped_state_is_a_real_corpus_state_slug() -> None:
+    """A typo here would silently exclude that state's Acts from every answer
+    in its own jurisdiction -- the exact failure this mapping exists to stop."""
+    for slug, states in COURT_STATES.items():
+        assert states, slug
+        for state in states:
+            assert state in KNOWN_STATE_SLUGS, (slug, state)
+
+
+def test_states_for_court_codes_unions_the_named_courts() -> None:
+    assert states_for_court_codes(("3_22",)) == frozenset(
+        {"punjab", "haryana", "chandigarh"}
+    )
+    assert states_for_court_codes(None) == frozenset()
+    assert states_for_court_codes(("SCI",)) == frozenset()
