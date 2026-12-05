@@ -1,6 +1,6 @@
 """Publishing and restoring the OpenLaw corpus as parquet shards.
 
-The corpus this project queries is ~263 GB of Qdrant storage across three
+The corpus this project queries is ~271 GB of Qdrant storage across three
 collections, which means a stranger with a fresh clone has no path to a
 working system unless the vectors themselves are published. This module is
 the shared contract between the two halves of that path:
@@ -177,6 +177,7 @@ PUBLISHED_COURT_SLUGS: tuple[str, ...] = (
     "chhattisgarh",
     "gujarat",
     "madhya-pradesh",
+    "orissa",
 )
 
 #: Measured point counts, read from the live collections rather than
@@ -202,6 +203,7 @@ PUBLISHED_POINT_COUNTS: dict[str, int] = {
     "hc_judgments_v1/chhattisgarh": 1_740_517,
     "hc_judgments_v1/gujarat": 1_399_852,
     "hc_judgments_v1/madhya-pradesh": 970_908,
+    "hc_judgments_v1/orissa": 868_932,
 }
 
 _UNSAFE_PATH_CHARACTERS = re.compile(r"[^A-Za-z0-9._-]+")
