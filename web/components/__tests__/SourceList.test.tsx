@@ -174,3 +174,38 @@ describe('SourceList: authority that does not bind the reader', () => {
     expect(screen.getByText(/आपके राज्य में लागू नहीं होते/)).toBeInTheDocument()
   })
 })
+
+describe('SourceList: the governing group must stay clean', () => {
+  const persuasive: SourceCard = card({
+    chunk_id: 'kahc-1',
+    source_url: 'https://s3.amazonaws.com/kahc-1',
+    kind: 'judgment',
+    case_id: 'KAHC-2018-1',
+    court_code: '29_3',
+    authority: 'persuasive',
+  })
+
+  it('keeps a non-binding ruling out of the governing group', () => {
+    // Without this the split could be deleted outright and every other test
+    // here would still pass: they only check that the persuasive group holds
+    // the persuasive card, never that the governing group does not.
+    render(<SourceList sources={[statute, persuasive]} language="en" />)
+
+    const governing = screen.getByRole('region', { name: /Where this comes from/i })
+    expect(governing).not.toHaveTextContent('KAHC-2018-1')
+    expect(screen.getAllByRole('link', { name: /KAHC-2018-1/ })).toHaveLength(1)
+  })
+
+  it('treats an unrecognised authority as non-binding, never as governing', () => {
+    // Fail safe: presenting another State's ruling as the law that applies is
+    // the harm; labelling binding law as persuasive is only over-cautious.
+    const unknown = { ...persuasive, authority: 'sometimes' as SourceCard['authority'] }
+    render(<SourceList sources={[statute, unknown]} language="en" />)
+
+    const governing = screen.getByRole('region', { name: /Where this comes from/i })
+    expect(governing).not.toHaveTextContent('KAHC-2018-1')
+    expect(screen.getByRole('region', { name: /other States/i })).toHaveTextContent(
+      'KAHC-2018-1',
+    )
+  })
+})

@@ -33,6 +33,10 @@ export interface UIStrings {
   sourcesHeading: string;
   /** Heads the citations that do NOT govern the reader. */
   persuasiveSourcesHeading: string;
+  /** Replaces `answerHeading` when NO source governs the reader. */
+  persuasiveOnlyHeading: string;
+  /** Replaces `answerFramingNote` in the same case. */
+  persuasiveOnlyFramingNote: string;
   /**
    * Says, in plain words, that the section above does not apply where the
    * reader lives. "Persuasive authority" is a term of art a citizen has no
@@ -223,6 +227,11 @@ const EN: UIStrings = {
   timeoutError: "The request took too long. Please check your connection and try again.",
   sourcesHeading: "Where this comes from",
   persuasiveSourcesHeading: "From other States' High Courts",
+  persuasiveOnlyHeading: "What courts in other States have held",
+  persuasiveOnlyFramingNote:
+    "We could not find the law that applies where you live. Below is how " +
+    "courts in other States have decided similar questions. It does not " +
+    "govern your case, but it can help you argue it.",
   persuasiveSourcesNote:
     "These rulings do not apply where you live. They show how courts " +
     "elsewhere in India have decided similar questions, which can still " +
@@ -367,6 +376,11 @@ const HI: UIStrings = {
   timeoutError: "अनुरोध में बहुत समय लग गया। कृपया अपना कनेक्शन जाँचें और दोबारा प्रयास करें।",
   sourcesHeading: "यह जानकारी कहाँ से है",
   persuasiveSourcesHeading: "अन्य राज्यों के उच्च न्यायालयों से",
+  persuasiveOnlyHeading: "अन्य राज्यों के न्यायालयों ने क्या कहा है",
+  persuasiveOnlyFramingNote:
+    "हमें वह क़ानून नहीं मिला जो आपके राज्य में लागू होता है। नीचे बताया गया " +
+    "है कि अन्य राज्यों के न्यायालयों ने ऐसे ही सवालों पर क्या कहा है। यह " +
+    "आपके मामले पर लागू नहीं होता, लेकिन आपका पक्ष रखने में मदद कर सकता है।",
   persuasiveSourcesNote:
     "ये फ़ैसले आपके राज्य में लागू नहीं होते। ये दिखाते हैं कि भारत के " +
     "अन्य न्यायालयों ने ऐसे ही सवालों पर क्या कहा है, जो आपका पक्ष रखने " +

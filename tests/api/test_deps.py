@@ -922,3 +922,38 @@ def test_build_search_fn_maps_a_union_territory_to_its_high_court(
     deps_module._build_search_fn("c", _settings(), "a question", "Ladakh")([0.1])
 
     assert seen["court_codes"] == ("1_12",)
+
+
+def test_build_fetch_fn_scopes_carried_chunks_to_the_readers_jurisdiction(
+    monkeypatch,
+) -> None:
+    """A carried chunk is re-fetched by id every follow-up turn, and a payload
+    carries no authority of its own. Without the state reaching this builder,
+    a persuasive judgment came back labelled BINDING from turn 2 onwards."""
+    import openlaw.api.deps as deps_module
+
+    seen: dict = {}
+    monkeypatch.setattr(
+        deps_module,
+        "fetch_chunks_by_id",
+        lambda client, url, chunk_ids, **kwargs: seen.update(kwargs) or (),
+    )
+
+    deps_module._build_fetch_fn("c", _settings(), "Haryana")(("KAHC_1",))
+
+    assert seen["court_codes"] == ("3_22",)
+
+
+def test_build_fetch_fn_leaves_an_unscoped_turn_unscoped(monkeypatch) -> None:
+    import openlaw.api.deps as deps_module
+
+    seen: dict = {}
+    monkeypatch.setattr(
+        deps_module,
+        "fetch_chunks_by_id",
+        lambda client, url, chunk_ids, **kwargs: seen.update(kwargs) or (),
+    )
+
+    deps_module._build_fetch_fn("c", _settings(), None)(("KAHC_1",))
+
+    assert seen["court_codes"] == ()

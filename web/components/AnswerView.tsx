@@ -66,6 +66,12 @@ interface AnswerViewProps {
 export default function AnswerView({ data, showCrisis = true }: AnswerViewProps) {
   const strings = getStrings(data.language)
   const hasCitedLaw = data.sources.length > 0
+  // A High Court ruling binds only in its own State. When every citation is
+  // from somewhere else, "What the law says" is a false claim about them --
+  // and the one the persuasive-authority design names as its first
+  // anti-goal. Labelling the sources was not enough on its own: the heading
+  // above them said "law" regardless.
+  const hasBindingLaw = data.sources.some((source) => source.authority === 'binding')
 
   return (
     <article className="flex flex-col gap-6">
@@ -83,7 +89,7 @@ export default function AnswerView({ data, showCrisis = true }: AnswerViewProps)
       >
         {hasCitedLaw && (
           <h2 className="text-sm font-bold text-muted">
-            {strings.answerHeading}
+            {hasBindingLaw ? strings.answerHeading : strings.persuasiveOnlyHeading}
           </h2>
         )}
         <p className="text-lg leading-relaxed whitespace-pre-line text-ink">{data.answer}</p>
@@ -92,7 +98,9 @@ export default function AnswerView({ data, showCrisis = true }: AnswerViewProps)
         )}
         {hasCitedLaw && (
           <p className="border-l-2 border-line pl-3 text-sm leading-relaxed text-muted">
-            {strings.answerFramingNote}
+            {hasBindingLaw
+              ? strings.answerFramingNote
+              : strings.persuasiveOnlyFramingNote}
           </p>
         )}
       </div>

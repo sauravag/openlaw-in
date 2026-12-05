@@ -180,8 +180,13 @@ export default function SourceList({ sources, language }: SourceListProps) {
     return null
   }
   const strings = getStrings(language)
-  const binding = sources.filter((source) => source.authority !== 'persuasive')
-  const persuasive = sources.filter((source) => source.authority === 'persuasive')
+  // `=== 'binding'` rather than `!== 'persuasive'`: BINDING has to be
+  // positively asserted, so an absent or unrecognised value lands in the
+  // non-binding group. Presenting another State's ruling as the law that
+  // applies is the harm this split exists to prevent; labelling binding law
+  // as persuasive is only over-cautious, so that is the direction to fail in.
+  const binding = sources.filter((source) => source.authority === 'binding')
+  const persuasive = sources.filter((source) => source.authority !== 'binding')
 
   if (persuasive.length === 0) {
     return (

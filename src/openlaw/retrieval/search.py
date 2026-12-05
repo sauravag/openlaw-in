@@ -149,6 +149,35 @@ JURISDICTION_QUERY_TOKENS: frozenset[str] = (
 )
 
 
+def authority_for(
+    chunk: RetrievedChunk, court_codes: tuple[str, ...] | None
+) -> Authority:
+    """Return whether `chunk` binds a reader in `court_codes`' jurisdiction.
+
+    `search` does not need this: it learns authority structurally, from which
+    of its two requests to the judgments collection returned a hit. Anything
+    that rebuilds a chunk WITHOUT that context has to derive it from the
+    payload instead, and `openlaw.retrieval.fetch.fetch_chunks_by_id` is that
+    caller -- carried chunks are re-fetched by id on every later turn of a
+    conversation, and `RetrievedChunk.authority` defaults to BINDING, so a
+    persuasive judgment came back claiming to govern the reader.
+
+    Fails SAFE in both unknowns: a judgment whose `court_code` is missing is
+    treated as the Supreme Court's (binding nationwide, which is what an
+    absent court code means in this corpus), while a High Court judgment with
+    NO querying jurisdiction is persuasive -- with no state named there is
+    nothing that could make another court's ruling binding, and claiming it
+    does is the one error this distinction exists to prevent.
+    """
+    if chunk.kind != ChunkKind.JUDGMENT:
+        return Authority.BINDING
+    if chunk.court_code is None or chunk.court_code not in HIGH_COURT_CODES:
+        return Authority.BINDING
+    if court_codes and chunk.court_code in court_codes:
+        return Authority.BINDING
+    return Authority.PERSUASIVE
+
+
 def build_sparse_query_vector(text: str) -> dict[str, list]:
     """Return the QUERY-side sparse vector for `text`.
 

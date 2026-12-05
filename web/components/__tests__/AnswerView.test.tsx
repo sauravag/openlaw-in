@@ -17,7 +17,7 @@ function card(overrides: Partial<SourceCard> = {}): SourceCard {
     decision_date: null,
     judges: [],
     headnote: null,
-  authority: 'binding' as const,
+    authority: 'binding' as const,
     ...overrides,
   }
 }
@@ -263,5 +263,47 @@ describe('AnswerView', () => {
     expect(
       screen.getByText('आप फिर भी एक निःशुल्क कानूनी सहायता वकील से मदद पा सकते हैं।'),
     ).toBeInTheDocument()
+  })
+})
+
+describe('AnswerView: a persuasive-only answer is not headed as law', () => {
+  const persuasiveSource: SourceCard = {
+    chunk_id: 'kahc-1',
+    source_url: 'https://s3.amazonaws.com/kahc-1',
+    kind: 'judgment',
+    title: null,
+    case_id: 'KAHC-2018-1',
+    court_code: '29_3',
+    decision_date: null,
+    judges: [],
+    headnote: null,
+    authority: 'persuasive',
+  }
+
+  it('does not head an answer "What the law says" when no source binds', () => {
+    render(<AnswerView data={{ ...baseAnswer, sources: [persuasiveSource] }} />)
+
+    expect(screen.queryByText('What the law says')).not.toBeInTheDocument()
+    expect(
+      screen.getByText(/What courts in other States have held/i),
+    ).toBeInTheDocument()
+  })
+
+  it('says plainly that no law of the reader own State was found', () => {
+    render(<AnswerView data={{ ...baseAnswer, sources: [persuasiveSource] }} />)
+
+    expect(screen.getByText(/does not govern your case/i)).toBeInTheDocument()
+  })
+
+  it('keeps the law heading when even one source binds', () => {
+    const binding: SourceCard = { ...persuasiveSource, authority: 'binding' }
+    render(
+      <AnswerView data={{ ...baseAnswer, sources: [persuasiveSource, binding] }} />,
+    )
+
+    expect(screen.getByText('What the law says')).toBeInTheDocument()
+    expect(
+      screen.queryByText(/What courts in other States have held/i),
+    ).not.toBeInTheDocument()
   })
 })

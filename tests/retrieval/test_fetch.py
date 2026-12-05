@@ -15,7 +15,7 @@ from typing import Any
 import pytest
 
 from openlaw.index.upsert import point_id
-from openlaw.retrieval.context import ChunkKind, RetrievedChunk
+from openlaw.retrieval.context import Authority, ChunkKind, RetrievedChunk
 from openlaw.retrieval.fetch import (
     CarriedFetchFailureEvent,
     append_carried_fetch_failure_events,
@@ -305,3 +305,126 @@ def test_append_carried_fetch_failure_events_writes_nothing_when_empty(
 
     assert written == 0
     assert not path.exists()
+
+
+# --- authority is relational, so a re-fetch has to recompute it --------------
+
+
+def test_a_carried_judgment_from_another_high_court_stays_persuasive() -> None:
+    """The spec's first anti-goal, reached by the back door.
+
+    Authority is a property of the pair (chunk, querying jurisdiction), so a
+    chunk re-fetched by id carries no authority of its own -- and
+    `RetrievedChunk.authority` defaults to BINDING. Turn 1 correctly showed a
+    Karnataka ruling to a Haryana reader as persuasive; turn 2 re-fetched it
+    and presented it as the law that governs them.
+    """
+    client = _FakeClient(
+        {
+            HC_COLLECTION: [
+                {
+                    "id": point_id("KAHC_1"),
+                    "payload": {
+                        "chunk_id": "KAHC_1",
+                        "case_id": "KA-1",
+                        "court_code": "29_3",
+                        "text": "abandonment is a question of intention",
+                        "source_url": "https://s3.amazonaws.com/KAHC_1",
+                    },
+                }
+            ]
+        }
+    )
+
+    (chunk,) = fetch_chunks_by_id(
+        client, "http://q", ("KAHC_1",), court_codes=("3_22",)
+    )
+
+    assert chunk.authority is Authority.PERSUASIVE
+
+
+def test_a_carried_judgment_from_the_readers_own_court_stays_binding() -> None:
+    client = _FakeClient(
+        {
+            HC_COLLECTION: [
+                {
+                    "id": point_id("PHHC_1"),
+                    "payload": {
+                        "chunk_id": "PHHC_1",
+                        "case_id": "PH-1",
+                        "court_code": "3_22",
+                        "text": "arrears on the first date of hearing",
+                        "source_url": "https://s3.amazonaws.com/PHHC_1",
+                    },
+                }
+            ]
+        }
+    )
+
+    (chunk,) = fetch_chunks_by_id(
+        client, "http://q", ("PHHC_1",), court_codes=("3_22",)
+    )
+
+    assert chunk.authority is Authority.BINDING
+
+
+def test_a_carried_high_court_judgment_without_a_jurisdiction_is_persuasive() -> None:
+    """Fail SAFE, not open: with no state this turn there is nothing that can
+    make another court's ruling binding, so it must not claim to be."""
+    client = _FakeClient(
+        {
+            HC_COLLECTION: [
+                {
+                    "id": point_id("KAHC_1"),
+                    "payload": {
+                        "chunk_id": "KAHC_1",
+                        "case_id": "KA-1",
+                        "court_code": "29_3",
+                        "text": "abandonment is a question of intention",
+                        "source_url": "https://s3.amazonaws.com/KAHC_1",
+                    },
+                }
+            ]
+        }
+    )
+
+    (chunk,) = fetch_chunks_by_id(client, "http://q", ("KAHC_1",))
+
+    assert chunk.authority is Authority.PERSUASIVE
+
+
+def test_carried_statutes_and_supreme_court_judgments_always_bind() -> None:
+    """Statutes were state-scoped when they were first retrieved, and the
+    Supreme Court binds nationwide; neither can be merely persuasive."""
+    client = _FakeClient(
+        {
+            ACTS_INDIA_V1: [
+                {
+                    "id": point_id("a1"),
+                    "payload": {
+                        "chunk_id": "a1",
+                        "text": "a landlord may apply for eviction",
+                        "source_url": "https://indiacode.nic.in/a1",
+                    },
+                }
+            ],
+            SC_COLLECTION: [
+                {
+                    "id": point_id("s1"),
+                    "payload": {
+                        "chunk_id": "s1",
+                        "case_id": "SC-1",
+                        "text": "the appeal is allowed",
+                        "source_url": "https://s3.amazonaws.com/s1",
+                    },
+                }
+            ],
+        }
+    )
+
+    chunks = fetch_chunks_by_id(client, "http://q", ("a1", "s1"), court_codes=("3_22",))
+
+    assert {c.chunk_id: c.authority for c in chunks} == {
+        "a1": Authority.BINDING,
+        "s1": Authority.BINDING,
+    }

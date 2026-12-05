@@ -117,7 +117,11 @@ from pydantic import BaseModel, ConfigDict
 from openlaw.answers.escalation import append_jsonl_records
 from openlaw.index.upsert import point_id
 from openlaw.retrieval.context import RetrievedChunk
-from openlaw.retrieval.search import SEARCH_COLLECTIONS, chunk_from_point
+from openlaw.retrieval.search import (
+    SEARCH_COLLECTIONS,
+    authority_for,
+    chunk_from_point,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -212,6 +216,7 @@ def fetch_chunks_by_id(
     qdrant_url: str,
     chunk_ids: tuple[str, ...],
     on_failure: OnFailure | None = None,
+    court_codes: tuple[str, ...] | None = None,
 ) -> tuple[RetrievedChunk, ...]:
     """Read-only retrieve of specific points by deterministic point id
     (`openlaw.index.upsert.point_id`) across the same collections `search`
@@ -233,6 +238,15 @@ def fetch_chunks_by_id(
     so a carried id that also came back from this turn's own search is not
     duplicated. `on_failure` defaults to `None` (no-op): a caller that does
     not pass it gets exactly the pre-Task-14 behaviour.
+
+    `court_codes` is THIS turn's jurisdiction, and it is not optional in
+    spirit. Authority is relational (`openlaw.retrieval.context.Authority`):
+    a payload carries no authority of its own and `chunk_from_point` defaults
+    to BINDING, so without this a judgment from another High Court came back
+    on every follow-up turn claiming to govern the reader -- the first
+    anti-goal of the persuasive-authority design, reached by the back door.
+    It is recomputed with `openlaw.retrieval.search.authority_for`, which
+    fails safe when the jurisdiction is unknown.
     """
     if not chunk_ids:
         return ()
@@ -246,6 +260,8 @@ def fetch_chunks_by_id(
         for point in points:
             chunk = chunk_from_point(point)
             if chunk is not None and chunk.chunk_id not in resolved:
-                resolved[chunk.chunk_id] = chunk
+                resolved[chunk.chunk_id] = chunk.model_copy(
+                    update={"authority": authority_for(chunk, court_codes)}
+                )
 
     return tuple(resolved[chunk_id] for chunk_id in chunk_ids if chunk_id in resolved)

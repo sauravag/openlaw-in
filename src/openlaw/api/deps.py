@@ -505,14 +505,27 @@ class ConversationAnswerFn(Protocol):
 AnswerFn = ConversationAnswerFn
 
 
-def _build_fetch_fn(client: httpx.Client, settings: Settings) -> FetchFn:
-    """Return the carried-chunk re-fetch callable for one deployment.
+def _build_fetch_fn(
+    client: httpx.Client, settings: Settings, state: str | None
+) -> FetchFn:
+    """Return the carried-chunk re-fetch callable for one request.
 
-    Read-only and shared across requests (unlike `_build_search_fn`, which has
-    to curry the question text): `fetch_chunks_by_id` needs nothing from the
-    turn but the ids themselves.
+    Built per request, not once per deployment, and that changed with the
+    persuasive-authority work. `fetch_chunks_by_id` needs more from the turn
+    than the ids: authority is RELATIONAL
+    (`openlaw.retrieval.context.Authority`), a stored payload carries none of
+    its own, and `chunk_from_point` defaults to BINDING. A fetcher that did
+    not know this turn's jurisdiction therefore handed back every carried
+    judgment as though it governed the reader, so turn 1 showed another
+    State's ruling as persuasive and turn 2 showed the same ruling as law.
+    
+    Same mapping as `_build_search_fn`, so the two halves of a turn's context
+    cannot disagree about which courts bind the reader.
     """
-    return lambda chunk_ids: fetch_chunks_by_id(client, settings.qdrant_url, chunk_ids)
+    court_codes = court_codes_for_state(state)
+    return lambda chunk_ids: fetch_chunks_by_id(
+        client, settings.qdrant_url, chunk_ids, court_codes=court_codes
+    )
 
 
 def build_conversation_answer_fn(settings: Settings) -> ConversationAnswerFn:
@@ -547,7 +560,6 @@ def build_conversation_answer_fn(settings: Settings) -> ConversationAnswerFn:
     embedder = build_query_embedder(settings)
     expand_fn = build_expand_fn(settings)
     client = httpx.Client(timeout=60)
-    fetch_fn = _build_fetch_fn(client, settings)
 
     def answer_fn(
         question: str,
@@ -574,7 +586,7 @@ def build_conversation_answer_fn(settings: Settings) -> ConversationAnswerFn:
             embedder=embedder,
             search_fn=_build_search_fn(client, settings, question, state),
             expand_fn=expand_fn,
-            fetch_fn=fetch_fn,
+            fetch_fn=_build_fetch_fn(client, settings, state),
             rewrite_fn=_build_rewrite_fn(
                 adapter, registry, history[-1].question if history else None
             ),
