@@ -97,6 +97,7 @@ matters because a later task binds citations to them.
 
 from __future__ import annotations
 
+import codecs
 import io
 import re
 import zipfile
@@ -215,7 +216,9 @@ def extract_pages(data: bytes, content_type: str, settings: Settings) -> tuple[E
     return pages
 
 
-def scan_for_crisis(pages: tuple[ExtractedPage, ...]) -> CrisisKind | None:
+def scan_for_crisis(
+    pages: tuple[ExtractedPage, ...], synthetic_pagination: bool = False
+) -> CrisisKind | None:
     """Return the crisis category this document signals, or `None`.
 
     A person may never type the dangerous thing. They upload a protection
@@ -264,7 +267,15 @@ def scan_for_crisis(pages: tuple[ExtractedPage, ...]) -> CrisisKind | None:
     `_WHITESPACE_RUN`) and every crisis pattern uses bounded quantifiers
     only, so no input can make this backtrack catastrophically.
     """
-    text = _WHITESPACE_RUN.sub(" ", "\n".join(page.text for page in pages))
+    # A synthetic page break falls mid-word, so ANY separator inserted here
+    # corrupts the word it split: "kill myself" cut at the boundary became
+    # "kill my self" and matched nothing, losing the verdict on 8 of the 20
+    # cut offsets inside that phrase. `_paginate` is pure slicing, so joining
+    # with nothing reconstructs the document exactly as it was written.
+    # A PDF's pages are genuinely separate and keep their newline: gluing
+    # them would invent phrases that span a real page break.
+    joiner = "" if synthetic_pagination else "\n"
+    text = _WHITESPACE_RUN.sub(" ", joiner.join(page.text for page in pages))
     return detect_crisis(text.strip())
 
 
@@ -328,6 +339,22 @@ def _extract_docx_pages(data: bytes) -> tuple[ExtractedPage, ...]:
     return _paginate(text)
 
 
+def has_synthetic_pages(content_type: str) -> bool:
+    """True when this project paginates `content_type` itself.
+
+    A PDF declares its own pages. `text/plain` and `.docx` declare none, so
+    `_paginate` cuts them at `CHARS_PER_TEXT_PAGE` -- mid-word, because the
+    stride has to be deterministic for `excerpt_id`s to be stable. Every
+    consumer that reads across a page boundary therefore has to know which
+    kind of boundary it is looking at: a real one separates two pages, a
+    synthetic one falls in the middle of a sentence or a word.
+
+    `scan_for_crisis` is the consumer that got this wrong, and
+    `page_cap_for` is the other place the same distinction is drawn.
+    """
+    return content_type != _PDF_CONTENT_TYPE
+
+
 def page_cap_for(content_type: str, settings: Settings) -> int:
     """Return the page cap that governs `content_type`.
 
@@ -344,9 +371,9 @@ def page_cap_for(content_type: str, settings: Settings) -> int:
     which is the asymmetry the final whole-plan review's HIGH-2 closed --
     there a `.docx` escaped the cap; here a `.docx` would escape it again.
     """
-    if content_type == _PDF_CONTENT_TYPE:
-        return settings.max_document_pages
-    return settings.max_text_document_pages
+    if has_synthetic_pages(content_type):
+        return settings.max_text_document_pages
+    return settings.max_document_pages
 
 
 def _require_page_count_within_cap(page_count: int, cap: int) -> None:
@@ -421,9 +448,66 @@ def _paginate(text: str) -> tuple[ExtractedPage, ...]:
     )
 
 
+#: Leading bytes that prove a file is NOT plain text, whatever it was declared
+#: as. PDF and DOCX have checked their own magic since they were added; text
+#: had no check at all, so any binary file renamed `.txt` was accepted, metered
+#: against the reader's quota, stored as replacement characters, and then
+#: contributed nothing to the answer. The reader paid for silence.
+_NOT_TEXT_MAGICS: tuple[tuple[bytes, str], ...] = (
+    (_PDF_MAGIC, "a PDF"),
+    (_DOCX_MAGIC, "a Word document or another ZIP archive"),
+    (b"\x89PNG\r\n\x1a\n", "a PNG image"),
+    (b"\xff\xd8\xff", "a JPEG image"),
+    (b"GIF8", "a GIF image"),
+    (b"\x7fELF", "a program"),
+    (b"\xca\xfe\xba\xbe", "a program"),
+)
+
+
+def _decode_text(data: bytes) -> str:
+    """Decode `data` as text, honouring a byte-order mark if it carries one.
+
+    Windows Notepad's "Save as Unicode" writes UTF-16 with a BOM, and that is
+    an ordinary thing for someone to send: decoded as UTF-8 it became NUL
+    bytes and replacement characters, so the document was stored but unreadable.
+    A UTF-8 BOM is stripped rather than kept, because otherwise it is the first
+    character of the first excerpt and of any quotation taken from it.
+
+    Still `errors="replace"` for everything else: a document that is *mostly*
+    decodable should reach the reader with the undecodable parts marked, not be
+    refused outright. What is no longer tolerated is a file that is not text at
+    all -- see `_NOT_TEXT_MAGICS` and the NUL check in `_extract_text_pages`.
+    """
+    if data.startswith(codecs.BOM_UTF8):
+        return data[len(codecs.BOM_UTF8) :].decode("utf-8", errors="replace")
+    if data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+        return data.decode("utf-16", errors="replace")
+    return data.decode("utf-8", errors="replace")
+
+
 def _extract_text_pages(data: bytes) -> tuple[ExtractedPage, ...]:
-    """Decode plain text into synthetic pages (see `_paginate`)."""
-    return _paginate(data.decode("utf-8", errors="replace"))
+    """Decode plain text into synthetic pages (see `_paginate`).
+
+    `text/plain` is what the UPLOAD DECLARED, not what the bytes are, so the
+    declaration is checked here the way the other two formats check theirs.
+    """
+    for magic, what in _NOT_TEXT_MAGICS:
+        if data.startswith(magic):
+            raise ExtractionError(
+                "unsupported_type",
+                f"This file looks like {what}, not a plain text file. Please "
+                "upload it as a PDF or a Word (.docx) document instead.",
+            )
+    text = _decode_text(data)
+    if "\x00" in text:
+        # The catch-all for binary this project has no magic bytes for: no
+        # legal document, in any script, contains a NUL.
+        raise ExtractionError(
+            "unsupported_type",
+            "This does not look like a plain text file. Please upload a PDF, "
+            "a Word (.docx) document, or a plain text file.",
+        )
+    return _paginate(text)
 
 
 def chunk_pages(

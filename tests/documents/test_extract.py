@@ -10,6 +10,7 @@ visible in the diff that creates it.
 
 from __future__ import annotations
 
+import codecs
 import io
 import os
 import zipfile
@@ -644,3 +645,83 @@ def test_the_text_cap_is_settable_from_the_environment(monkeypatch) -> None:
     monkeypatch.setenv("OPENLAW_MAX_TEXT_DOCUMENT_PAGES", "7")
 
     assert Settings().max_text_document_pages == 7
+
+
+# --- text/plain is a declaration, not a fact ---------------------------------
+
+
+@pytest.mark.parametrize(
+    ("name", "data"),
+    [
+        pytest.param(
+            "pdf",
+            b"%PDF-1.4\n%\xc7\xec\x8f\xa2\n1 0 obj\n<</Type/Catalog>>\nendobj\n",
+            id="pdf",
+        ),
+        pytest.param("png", b"\x89PNG\r\n\x1a\n" + bytes(range(256)) * 4, id="png"),
+        pytest.param(
+            "jpeg", b"\xff\xd8\xff\xe0\x00\x10JFIF" + bytes(range(256)), id="jpeg"
+        ),
+        pytest.param("gif", b"GIF89a" + bytes(range(256)), id="gif"),
+        pytest.param("zip", b"PK\x03\x04" + bytes(range(256)), id="zip_or_docx"),
+    ],
+)
+def test_binary_bytes_declared_text_plain_are_refused(name: str, data: bytes) -> None:
+    """PDF and DOCX check their magic bytes; plain text did not, so any binary
+    file renamed `.txt` was accepted, CHARGED QUOTA, stored as replacement
+    characters, and then contributed nothing to the answer."""
+    with pytest.raises(ExtractionError) as exc_info:
+        extract_pages(data, _TEXT_TYPE, _settings())
+
+    assert exc_info.value.reason == "unsupported_type", name
+
+
+def test_a_utf16_text_file_is_decoded_rather_than_mojibake() -> None:
+    """Windows Notepad's "Save as Unicode" writes UTF-16 with a BOM. Decoded
+    as UTF-8 it became NUL bytes and replacement characters: the reader paid
+    for a document the model could not read a word of."""
+    original = "The tenant shall pay rent on the first of each month."
+
+    for encoding in ("utf-16", "utf-16-le", "utf-16-be"):
+        data = (
+            original.encode(encoding)
+            if encoding == "utf-16"
+            else codecs.BOM_UTF16_LE + original.encode("utf-16-le")
+            if encoding == "utf-16-le"
+            else codecs.BOM_UTF16_BE + original.encode("utf-16-be")
+        )
+        pages = extract_pages(data, _TEXT_TYPE, _settings())
+        assert pages[0].text == original, encoding
+        assert "\x00" not in pages[0].text
+        assert "�" not in pages[0].text
+
+
+def test_a_utf8_bom_is_not_part_of_the_document_text() -> None:
+    """A leading BOM would otherwise be the first character of the first
+    excerpt, and of any quotation taken from it."""
+    pages = extract_pages(
+        codecs.BOM_UTF8 + "Section 1. Definitions.".encode(), _TEXT_TYPE, _settings()
+    )
+
+    assert pages[0].text == "Section 1. Definitions."
+    assert not pages[0].text.startswith("﻿")
+
+
+def test_text_holding_nul_bytes_is_refused_not_stored() -> None:
+    """The catch-all for binary this project has no magic bytes for: a NUL
+    is not something a legal document written in any script contains."""
+    with pytest.raises(ExtractionError) as exc_info:
+        extract_pages(b"lease agreement\x00\x00\x00binary tail", _TEXT_TYPE, _settings())
+
+    assert exc_info.value.reason == "unsupported_type"
+
+
+def test_ordinary_text_in_indic_scripts_is_still_accepted() -> None:
+    """The guards must not cost a reader writing in their own language."""
+    for sample in (
+        "किरायेदार ने छह महीने से किराया नहीं दिया है।",
+        "குடியிருப்பாளர் வாடகை செலுத்தவில்லை.",
+        "ভাড়াটিয়া ভাড়া পরিশোধ করেনি।",
+    ):
+        pages = extract_pages(sample.encode("utf-8"), _TEXT_TYPE, _settings())
+        assert pages[0].text == sample

@@ -73,7 +73,12 @@ from openlaw.db.conversations import (
 from openlaw.db.models import Document, DocumentAccessLog, DocumentExcerptRow
 from openlaw.documents.context import DocumentExcerpt
 from openlaw.documents.crypto import decrypt, encrypt, load_key, load_keyring
-from openlaw.documents.extract import chunk_pages, extract_pages, scan_for_crisis
+from openlaw.documents.extract import (
+    chunk_pages,
+    extract_pages,
+    has_synthetic_pages,
+    scan_for_crisis,
+)
 
 
 def audit(session: Session, document_id: str, owner: Owner, action: str) -> None:
@@ -198,7 +203,9 @@ def store_document(
         )
 
     pages = extract_pages(data, content_type, settings)
-    crisis_kind = scan_for_crisis(pages)
+    crisis_kind = scan_for_crisis(
+        pages, synthetic_pagination=has_synthetic_pages(content_type)
+    )
     document_id = str(uuid.uuid4())
     excerpts = chunk_pages(pages, document_id)
 

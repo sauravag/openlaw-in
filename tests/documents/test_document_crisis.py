@@ -36,7 +36,19 @@ from pathlib import Path
 import pytest
 
 from openlaw.answers.escalation import CrisisKind, crisis_kind_from_value
-from openlaw.documents.extract import ExtractedPage, scan_for_crisis
+from openlaw.config import Settings
+from openlaw.documents import CHARS_PER_TEXT_PAGE
+import openlaw.documents.store as store_module
+from openlaw.documents.extract import (
+    ExtractedPage,
+    extract_pages,
+    has_synthetic_pages,
+    scan_for_crisis,
+)
+
+
+def _crisis_settings() -> Settings:
+    return Settings(vaquill_root="/tmp/v", kanoongpt_root="/tmp/k")
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _PRODUCTION_DIRS = (_REPO_ROOT / "src", _REPO_ROOT / "scripts")
@@ -106,10 +118,15 @@ def test_scan_for_crisis_takes_no_model_adapter() -> None:
     a comment: there is nowhere to pass an `LLMAdapter` or a
     `ModelRegistry`, so no revision of this function can quietly start
     paying per document (or per turn, per document) without changing its
-    interface and tripping this test."""
+    interface and tripping this test.
+
+    The allowlist stays exact rather than becoming a "contains no adapter"
+    check: `synthetic_pagination` is a bool describing the pages already
+    passed in, and anything else added here should have to argue for itself
+    here too."""
     parameters = inspect.signature(scan_for_crisis).parameters
 
-    assert list(parameters) == ["pages"]
+    assert list(parameters) == ["pages", "synthetic_pagination"]
 
 
 def test_the_verdict_is_storable_and_reads_back_as_the_same_kind() -> None:
@@ -284,3 +301,70 @@ def test_other_indic_scripts_remain_a_documented_blind_spot() -> None:
     assert scan_for_crisis(_pages("আমার স্বামী আমাকে মারে")) is None  # Bengali
     assert scan_for_crisis(_pages("मला खूप भीती वाटते")) is None  # Marathi
     assert "Indic script" in (scan_for_crisis.__doc__ or "")
+
+
+# --- synthetic page boundaries must not hide a crisis ------------------------
+
+
+def test_a_crisis_phrase_split_by_a_synthetic_page_boundary_still_matches() -> None:
+    """The defect this exists to prevent.
+
+    `text/plain` and `.docx` have no pages of their own: `_paginate` cuts them
+    mid-word every `CHARS_PER_TEXT_PAGE` characters, and joining those pages
+    with a newline drops a separator INSIDE the broken word, so "kill myself"
+    became "kill my self" and matched nothing. Measured before the fix: 8 of
+    the 20 cut offsets inside that phrase lost the verdict entirely, which
+    means no helpline card on a document that asked for one.
+    """
+    phrase = "I want to kill myself"
+    baseline = scan_for_crisis(_pages(f"hello. {phrase}. bye"), synthetic_pagination=True)
+    assert baseline is CrisisKind.SELF_HARM
+
+    for cut in range(1, len(phrase)):
+        pages = extract_pages(
+            ("x" * (CHARS_PER_TEXT_PAGE - cut) + phrase + " tail").encode(),
+            "text/plain",
+            _crisis_settings(),
+        )
+        assert len(pages) > 1, cut
+        verdict = scan_for_crisis(pages, synthetic_pagination=True)
+        assert verdict is baseline, f"lost the verdict at cut offset {cut}"
+
+
+def test_the_two_pagination_kinds_join_their_pages_differently() -> None:
+    """Why the parameter exists, in one assertion.
+
+    These two pages are a mid-word synthetic cut: "kill my" + "self". Read as
+    synthetic they reconstruct "kill myself" and match. Read as real pages
+    they keep their separator, become "kill my self", and do not -- which is
+    the correct reading for a PDF, where the pages really are separate and
+    the text is not a sliced stream.
+    """
+    cut_mid_word = _pages("I want to kill my", "self tomorrow")
+
+    assert scan_for_crisis(cut_mid_word, synthetic_pagination=True) is CrisisKind.SELF_HARM
+    assert scan_for_crisis(cut_mid_word, synthetic_pagination=False) is None
+
+
+def test_a_pdf_phrase_spanning_a_real_page_break_still_matches() -> None:
+    """The newline a PDF's pages keep normalises to a space, so a sentence
+    that legitimately runs across a page break is still read as one."""
+    across_pages = _pages("I am afraid I will kill", "myself")
+
+    assert scan_for_crisis(across_pages) is CrisisKind.SELF_HARM
+
+
+def test_the_document_writer_tells_the_scanner_which_pagination_it_used() -> None:
+    """`store_document` knows the content type; the scanner cannot guess it.
+    If this wiring is dropped, the boundary defect returns silently."""
+    source = Path(store_module.__file__).read_text(encoding="utf-8")
+    assert "synthetic_pagination=" in source
+    assert "has_synthetic_pages(" in source
+
+
+def test_only_pdf_declares_its_own_pages() -> None:
+    assert has_synthetic_pages("text/plain") is True
+    assert has_synthetic_pages(
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    ) is True
+    assert has_synthetic_pages("application/pdf") is False
