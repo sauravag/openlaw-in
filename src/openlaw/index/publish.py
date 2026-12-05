@@ -109,6 +109,54 @@ PUBLISHED_COLLECTIONS: dict[str, PublishedCollection] = {
 
 HC_COLLECTION_NAME = "hc_judgments_v1"
 
+#: What ACTUALLY embedded each collection's dense vectors, by collection.
+#:
+#: The manifest used to hardcode "voyage-4-nano" for every slice, and two of
+#: them were not nano. Measured against the live collections: a High Court
+#: chunk re-embedded with nano matches its stored vector at cosine 1.00000,
+#: while statute and Supreme Court chunks match at 0.95 -- a different model,
+#: not float16 storage noise, which measures 0.9999995.
+#: `scripts/build_sc_index.py` defaulted to `voyage-4` through the Voyage API
+#: (it no longer does, so a FUTURE rebuild of that collection would be nano
+#: and this entry would change with it), and `openlaw.retrieval.search`'s
+#: module docstring says the same of both.
+#:
+#: Measured separately, and worth recording next to the fact: the mismatch
+#: costs nothing detectable in retrieval. Known-item retrieval over a 300-item
+#: closed set scored 97.3% top-1 on statutes either way, and 74.0% against
+#: 74.3% on the Supreme Court. Nano is a distillation of voyage-4, so the two
+#: spaces rotate together and relative ranking survives; this is NOT the
+#: nano-versus-voyage-4-lite pairing that measured 15.0% top-1, where two
+#: independent approximations of voyage-4 failed to cancel. The entry is here
+#: so the published metadata is true, not because retrieval needs fixing.
+#:
+#: The value is the MODEL NAME a reader would use, not the Hugging Face repo
+#: id `openlaw.retrieval.local_nano.NANO_MODEL_ID` carries: it is what
+#: `scripts/fetch_corpus.py`'s compatibility warning tells people to query
+#: with, and every manifest already published spells it this way.
+PUBLISHED_EMBEDDING_MODELS: dict[str, str] = {
+    "acts_india_v1": "voyage-4",
+    "sc_judgments_v1": "voyage-4",
+    HC_COLLECTION_NAME: "voyage-4-nano",
+}
+
+
+def embedding_model_for(collection: str) -> str:
+    """Return the model that embedded `collection`, or raise naming it.
+
+    Raises rather than defaulting: a collection added without declaring what
+    embedded it would otherwise inherit a neighbour's answer, which is the
+    defect this mapping exists to end.
+    """
+    try:
+        return PUBLISHED_EMBEDDING_MODELS[collection]
+    except KeyError as exc:
+        known = ", ".join(sorted(PUBLISHED_EMBEDDING_MODELS))
+        raise KeyError(
+            f"no embedding model declared for collection {collection!r}; "
+            f"declared: {known}"
+        ) from exc
+
 #: The High Courts actually built and therefore actually publishable, in
 #: build order. `openlaw.corpus.high_courts.HIGH_COURTS` registers 25 courts
 #: because registration is what makes a court *queryable*; only these

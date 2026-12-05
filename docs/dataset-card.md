@@ -42,10 +42,15 @@ compute and a paid embedding bill.
 
 **EMBEDDER COMPATIBILITY IS NOT OPTIONAL.**
 
-The dense vectors were produced by **voyage-4-nano at 1024 dimensions**,
-Matryoshka-truncated from the model's full width and then **renormalised to
-unit length**. Any query you search them with MUST be embedded by that same
-model, at those same 1024 dimensions, truncated and renormalised the same way.
+The dense vectors are **1024 dimensions**, Matryoshka-truncated from their
+model's full width and then **renormalised to unit length**. Not every slice uses the same model, and each slice's `manifest.json` records
+which: `hc_judgments_v1/*` is **voyage-4-nano** (built locally), while
+`acts_india_v1` and `sc_judgments_v1` are **voyage-4** (built through the
+Voyage API). Mixing the shipped nano query embedder with those two is
+measured as safe -- nano is a distillation of voyage-4, so the spaces rotate
+together and ranking survives: known-item retrieval over a 300-item closed
+set scored 97.3% top-1 on the statutes either way, and 74.0% against 74.3%
+on the Supreme Court.
 
 **Pairing them with a different embedder DOES NOT RAISE AN ERROR.** Vector
 search always returns its nearest neighbours, so a mismatched embedder
@@ -57,9 +62,9 @@ independent approximation errors against full `voyage-4` do not cancel
 against each other.
 
 A legal-aid answer built on that retrieval **cites the wrong law** while
-looking exactly as confident as a correct one. If you are not using
-voyage-4-nano at 1024 dimensions, these vectors are not usable for you —
-re-embed the `text` payload field with your own model instead.
+looking exactly as confident as a correct one. If you are not using a
+voyage-4-family model at 1024 dimensions, these vectors are not usable for
+you — re-embed the `text` payload field with your own model instead.
 
 The OpenLaw.in default (`OPENLAW_QUERY_EMBEDDER_BACKEND=local_nano`) is the
 matching embedder, is open-weight, and needs no API key.

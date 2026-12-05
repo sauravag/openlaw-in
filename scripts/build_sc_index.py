@@ -1,11 +1,13 @@
 """Embed and index English Supreme Court chunks.
 
 Filters to English, deduplicates, resolves a government URL for every chunk via
-the KanoonGPT join, embeds with voyage-4, and upserts into Qdrant. Chunks whose
+the KanoonGPT join, embeds with voyage-4-nano, and upserts into Qdrant.
+Chunks whose
 citation cannot be resolved are counted and skipped, never indexed.
 
-This is a multi-hour, real-money run against the Voyage API with no way to undo
-a wasted API bill, so it checkpoints its progress: after every batch that is
+This is a multi-hour local run on the GPU -- the nano weights are Apache-2.0,
+so it costs no money, but it costs real time -- so it checkpoints its
+progress: after every batch that is
 actually upserted, `data/sc_index_checkpoint.json` (git-ignored) records how many
 chunks of the deterministic input stream have been consumed. A restart resumes
 by skipping that many chunks rather than re-embedding from the start. Point IDs
@@ -34,14 +36,24 @@ from openlaw.datasets.vaquill import read_judgment_chunks
 from openlaw.index.embed import (
     DEFAULT_BATCH_SIZE,
     MAX_BATCH_TOKENS,
-    VoyageEmbedder,
     batched_by_tokens,
 )
 from openlaw.index.qdrant_http import build_index_client
+from openlaw.retrieval.local_nano import NANO_MODEL_ID, LocalNanoDocumentEmbedder
 from openlaw.index.qdrant_restore import CollectionSpec, ensure_collection
 from openlaw.index.upsert import SC_COLLECTION, build_point, upsert_points
 
 PROGRESS_EVERY = 10_000
+#: Both sides of retrieval use ONE model. Queries are embedded locally with
+#: voyage-4-nano (`openlaw.retrieval.local_nano`, the shipped default), so the
+#: documents must be too: this script used to default to `voyage-4` through
+#: the Voyage API while every exported manifest declared `voyage-4-nano`, and
+#: measurement against the live collections confirmed the mismatch -- a High
+#: Court chunk re-embedded with nano matches its stored vector at cosine
+#: 1.00000, a Supreme Court chunk at 0.95. The weights are Apache-2.0 and run
+#: locally, so this also removes the only paid API call in the corpus build.
+EMBEDDING_MODEL = NANO_MODEL_ID
+
 SUPREME_COURT_CODE = "SCI"
 DEFAULT_CHECKPOINT_PATH = Path("data/sc_index_checkpoint.json")
 
@@ -106,10 +118,6 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     settings = get_settings()
-    if not settings.voyage_api_key:
-        print("[Index] FAIL: OPENLAW_VOYAGE_API_KEY is not set")
-        return 1
-
     checkpoint_path = DEFAULT_CHECKPOINT_PATH
     if args.restart:
         print("[Index] --restart: clearing any existing checkpoint")
@@ -133,7 +141,11 @@ def main(argv: list[str] | None = None) -> int:
     if resume_count:
         chunks = itertools.islice(chunks, resume_count, None)
 
-    embedder = VoyageEmbedder(settings.voyage_api_key)
+    try:
+        embedder = LocalNanoDocumentEmbedder(model_dir=settings.nano_model_dir)
+    except ImportError as exc:
+        print(f"[Index] FAIL: {exc}")
+        return 1
     processed = resume_count
     indexed = 0
     unresolved = 0

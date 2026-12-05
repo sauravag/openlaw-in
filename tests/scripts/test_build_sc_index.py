@@ -142,3 +142,31 @@ def test_restart_clears_an_existing_checkpoint_end_to_end(tmp_path: Path) -> Non
 
 def test_checkpoint_default_path_is_under_the_gitignored_data_directory() -> None:
     assert build_sc_index.DEFAULT_CHECKPOINT_PATH == Path("data/sc_index_checkpoint.json")
+
+
+# --- the embedder: one model across both sides of retrieval ------------------
+
+
+def test_the_supreme_court_is_embedded_with_the_same_model_as_queries() -> None:
+    """Document and query sides must be the SAME model.
+
+    This script defaulted to `voyage-4` through the Voyage API while queries
+    are embedded locally with `voyage-4-nano` and every manifest declared
+    `voyage-4-nano` for the slice -- three sources, two of them wrong.
+    Measured against the live collections: a High Court chunk re-embedded
+    with nano matches its stored vector at cosine 1.00000, while Supreme
+    Court and statute chunks match at 0.95, which is a different model, not
+    float16 noise (that was measured at 0.9999995).
+    """
+    assert build_sc_index.EMBEDDING_MODEL == "voyageai/voyage-4-nano"
+
+
+def test_the_supreme_court_build_needs_no_voyage_api_key() -> None:
+    """The nano weights are Apache-2.0 and run locally, so the build no
+    longer bills anyone. A guard demanding a credential it never uses would
+    refuse a build that is now free to run."""
+    source = Path(build_sc_index.__file__).read_text(encoding="utf-8")
+
+    assert "VoyageEmbedder" not in source
+    assert "voyage_api_key" not in source
+    assert "LocalNanoDocumentEmbedder" in source

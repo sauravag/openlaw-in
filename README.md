@@ -578,9 +578,13 @@ provenance, licences and limits.
 
 > ### ⚠️ These vectors only work with one embedder
 >
-> The dense vectors are **voyage-4-nano at 1024 dimensions**,
-> Matryoshka-truncated and renormalised. **Querying them with any other
-> embedder does not raise an error** — vector search always returns its
+> The dense vectors are **1024 dimensions**, Matryoshka-truncated and
+> renormalised. `hc_judgments_v1/*` was embedded with **voyage-4-nano**;
+> `acts_india_v1` and `sc_judgments_v1` with **voyage-4**. Each slice's
+> `manifest.json` records which, and the shipped nano query embedder is
+> measured safe against both (97.3% top-1 on statutes either way).
+> **Querying them with a model from outside that family does not raise an
+> error** — vector search always returns its
 > nearest neighbours, so a mismatched embedder returns confidently-ranked
 > near-garbage, silently, for every question. This project measured exactly
 > that: nano queries against `voyage-4-lite` documents scored **15.0% top-1**
@@ -632,7 +636,8 @@ below. Be clear-eyed about the cost before you start: the 13 published High
 Courts are ~26.6M chunks embedded locally with `voyage-4-nano`, which has
 measured out to more than **five weeks** of wall-clock compute on one
 machine, and the remaining 12 courts are still building; `sc_judgments_v1`
-needs a paid `OPENLAW_VOYAGE_API_KEY` and is a real, non-refundable API bill;
+is embedded locally with the same open-weight model, so it costs GPU time
+rather than money;
 and you need the two upstream datasets on disk first (see `.env.example` for
 their own size and licences) on top of the ~263 GB the finished index occupies.
 Path 1 exists precisely so that nobody has to repeat this.
@@ -881,9 +886,11 @@ corpus. Be clear-eyed about what that means before you start:
   dataset, redistributed under the CC BY 4.0 / Apache-2.0 attribution terms
   this project honours in [`docs/dataset-card.md`](docs/dataset-card.md) —
   not by silently baking a multi-GB derivative into a container registry.
-- **The downloaded vectors are embedder-locked.** They are voyage-4-nano at
-  1024 dimensions and a mismatched query embedder fails **silently**, at 15%
-  top-1 accuracy — see the warning box in "Step one" above before you touch
+- **The downloaded vectors are embedder-locked.** They are 1024 dimensions,
+  voyage-4-nano for the High Courts and voyage-4 for the statutes and Supreme
+  Court (each slice's `manifest.json` says which; the shipped nano query
+  embedder is measured safe against both). A query embedder from outside that
+  family fails **silently**, at 15% top-1 accuracy — see the warning box in "Step one" above before you touch
   `OPENLAW_QUERY_EMBEDDER_BACKEND`.
 - **Until that build finishes, the service runs and tells you so.** The
   application comes up immediately and answers HTTP requests; every
@@ -904,9 +911,11 @@ corpus. Be clear-eyed about what that means before you start:
 2. **Set the two secrets `production_app()` refuses to start without:**
    `OPENLAW_ANTHROPIC_API_KEY` (every answer -- generation, translation,
    crisis classification -- goes through it) and, if you plan to rebuild or
-   extend the corpus yourself, `OPENLAW_VOYAGE_API_KEY` (only the Supreme
-   Court/High Court build scripts need it; the running service's default
-   query embedder is the local, open-weight `voyage-4-nano`, whose CODE is
+   extend the corpus yourself, nothing further: every build script now embeds
+   locally with the open-weight `voyage-4-nano`, so `OPENLAW_VOYAGE_API_KEY`
+   is needed ONLY if you switch `OPENLAW_QUERY_EMBEDDER_BACKEND` to
+   `voyage_api`. The running service's default query embedder is the local,
+   open-weight `voyage-4-nano`, whose CODE is
    baked into the `api` image but whose WEIGHTS download from Hugging Face
    the first time the container starts -- see step 4). `docker-compose.yml`
    fails immediately with a named, readable error if
@@ -934,8 +943,8 @@ corpus. Be clear-eyed about what that means before you start:
        pip install -e ".[dev,local-nano]"
        python scripts/make_fixtures.py
        python scripts/restore_acts_india.py       # ~11.2 GB, tens of minutes
-       python scripts/build_sc_index.py           # needs OPENLAW_VOYAGE_API_KEY
-       python scripts/build_hc_index.py            # needs OPENLAW_VOYAGE_API_KEY, hours
+       python scripts/build_sc_index.py           # local voyage-4-nano, hours
+       python scripts/build_hc_index.py            # local voyage-4-nano, hours
        python scripts/build_hc_index.py --court delhi
        python scripts/build_sparse_vectors.py      # REQUIRED -- builds acts_india_v1; see "Corpus build" above
        python scripts/validate_corpus.py           # the gate: all citations resolve

@@ -15,6 +15,9 @@ import pytest
 from openlaw.corpus.high_courts import HIGH_COURTS
 from openlaw.index.embed import EMBEDDING_DIMENSIONS
 from openlaw.index.publish import (
+    HC_COLLECTION_NAME,
+    PUBLISHED_EMBEDDING_MODELS,
+    embedding_model_for,
     EMBEDDING_COMPATIBILITY_WARNING,
     PUBLISHED_COLLECTIONS,
     PUBLISHED_COURT_SLUGS,
@@ -504,3 +507,35 @@ def test_load_corpus_lock_refuses_a_bad_pin(tmp_path: Path) -> None:
     path.write_text(json.dumps({"revision": None, "manifests": {"sc": "nothex"}}))
     with pytest.raises(IntegrityError, match="sc"):
         load_corpus_lock(path)
+
+
+# --- the manifest must not claim a model the build did not use --------------
+
+
+def test_every_published_collection_declares_the_model_that_embedded_it() -> None:
+    """The manifest's `embedding_model` was a hardcoded "voyage-4-nano" for
+    every slice, and two of them were not nano.
+
+    Measured against the live collections: a High Court chunk re-embedded
+    with nano matches its stored vector at cosine 1.00000, while statute and
+    Supreme Court chunks match at 0.95 -- a different model, not float16
+    noise, which was measured at 0.9999995. `scripts/build_sc_index.py`
+    defaulted to `voyage-4` through the Voyage API, and
+    `openlaw.retrieval.search`'s module docstring says the same.
+
+    A downstream user is told to query with the declared model, and a wrong
+    declaration is the one error the corpus cannot raise for them.
+    """
+    for target in resolve_targets(None, None):
+        assert target.collection in PUBLISHED_EMBEDDING_MODELS, target.key
+
+    assert embedding_model_for("acts_india_v1") == "voyage-4"
+    assert embedding_model_for("sc_judgments_v1") == "voyage-4"
+    assert embedding_model_for(HC_COLLECTION_NAME) == "voyage-4-nano"
+
+
+def test_an_unknown_collection_has_no_declared_model() -> None:
+    """Better to fail than to guess: a new collection must declare what
+    embedded it rather than inherit whatever the last one used."""
+    with pytest.raises(KeyError, match="made_up_v1"):
+        embedding_model_for("made_up_v1")

@@ -10,11 +10,24 @@ minutes to hours depending on how much of India you need.
 
 EMBEDDER COMPATIBILITY IS NOT OPTIONAL.
 
-These dense vectors were produced by voyage-4-nano at 1024 dimensions,
-Matryoshka-truncated from the model's full width and then renormalised to
-unit length. Any query you search them with MUST be embedded by that same
-model, at those same 1024 dimensions, truncated and renormalised the same
-way.
+Every dense vector here is 1024 dimensions, Matryoshka-truncated from its
+model's full width and renormalised to unit length. CHECK EACH SLICE'S
+`manifest.json` for `embedding_model`: they are not all the same model.
+
+    hc_judgments_v1/*   voyage-4-nano   (built locally, open weights)
+    acts_india_v1       voyage-4        (built through the Voyage API)
+    sc_judgments_v1     voyage-4        (built through the Voyage API)
+
+The shipped query embedder is voyage-4-nano, and mixing it with the two
+voyage-4 slices is measured as safe: nano is a distillation of voyage-4, so
+the spaces rotate together and relative ranking survives. Known-item
+retrieval over a 300-item closed set scored 97.3% top-1 on the statutes
+whether they were queried with their own model or with nano, and 74.0%
+against 74.3% on the Supreme Court. A stored vector and its nano
+re-embedding agree at cosine 0.95, which looks alarming and is not: ranking
+depends on relative distances, not absolute agreement.
+
+What is NOT safe is a model from outside that family -- see below.
 
 Pairing them with a different embedder DOES NOT RAISE AN ERROR. Vector
 search always returns its nearest neighbours, so a mismatched embedder
