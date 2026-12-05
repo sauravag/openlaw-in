@@ -283,8 +283,8 @@ def load_attached_documents(
 
     What bounds it is `openlaw.documents.extract`'s page caps, which the final
     whole-plan review's HIGH-2 closed for every content type: at most
-    `max_document_pages * MAX_PAGE_CHARS` characters per document (20 *
-    12,000 = 240,000, so ~200 excerpt rows), times
+    `max_document_pages * MAX_PAGE_CHARS` characters per document (100 *
+    12,000 = 1,200,000, so ~1,000 excerpt rows), times
     `max_documents_per_conversation`. Before HIGH-2 a single `.docx` could
     reach ~28,000 rows and ~32 MB of plaintext per question -- the
     amplification the review measured -- not because this function decrypts

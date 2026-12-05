@@ -255,7 +255,32 @@ class Settings(BaseSettings):
     # Per-document page cap. Pairs with `PAGES_PER_QUOTA_UNIT` in
     # openlaw.documents to bound the model-context and quota cost of any one
     # upload.
-    max_document_pages: int = 20
+    #
+    # Raised from 20 because the cap binds hardest on the format it fits
+    # worst. `text/plain` has no pages of its own: openlaw.documents
+    # paginates it at `CHARS_PER_TEXT_PAGE`, so 20 pages refused any text
+    # document over ~60,000 characters -- well short of a long lease, a
+    # chargesheet or a full judgment, which is exactly the paperwork this
+    # product exists to read. 100 keeps every protection the cap provides,
+    # only further out: text and .docx are bounded at 300,000 characters,
+    # PDF at `max_document_pages * MAX_PAGE_CHARS` (1,200,000), and a
+    # full-size upload meters at 20 quota units rather than 4.
+    max_document_pages: int = 100
+    # Per-document page cap for the formats this project paginates ITSELF --
+    # `text/plain` and `.docx`, neither of which has pages of its own (see
+    # `openlaw.documents.CHARS_PER_TEXT_PAGE`). Separate from
+    # `max_document_pages` because for those formats a "page" is a stride
+    # through a character stream, not a thing the file declares, so the
+    # sensible ceiling is a quantity of TEXT: 34 pages is 102,000 characters,
+    # about 100 KB, which covers a long lease, a chargesheet or a full
+    # judgment. The old shared 20-page cap allowed only ~60 KB and refused
+    # all three.
+    #
+    # It governs `.docx` as well as `text/plain`, and that is deliberate: a
+    # `.docx` is paginated at exactly the same stride, so a cap on `.txt`
+    # alone would be bypassed by saving the same bytes as a Word file -- the
+    # asymmetry HIGH-2 closed, running the other way.
+    max_text_document_pages: int = 34
     # Per-conversation document cap.
     max_documents_per_conversation: int = 3
     # How long an anonymous caller's uploaded document stays retrievable

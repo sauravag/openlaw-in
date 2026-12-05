@@ -66,9 +66,12 @@ PAGES_PER_QUOTA_UNIT = 5
 # 1) while producing roughly 8,700 excerpts -- a hole both in metering and in
 # stored volume that PDF uploads never had. Paginating plain text closes it
 # with the caps that already exist rather than a second, text-only limit:
-# 10 MiB becomes ~3,500 synthetic pages, which `max_document_pages` refuses
-# as `too_many_pages`, and an accepted text document is bounded at
-# `max_document_pages * CHARS_PER_TEXT_PAGE` characters. 3,000 characters is
+# 10 MiB becomes ~3,500 synthetic pages, which `max_text_document_pages`
+# refuses as `too_many_pages`, and an accepted text document is bounded at
+# `max_text_document_pages * CHARS_PER_TEXT_PAGE` characters (34 * 3,000 =
+# 102,000, about 100 KB). That cap is separate from `max_document_pages`
+# precisely because a page here is a stride through characters rather than
+# something the file declares. 3,000 characters is
 # about one densely typed A4 page, so an ordinary one-page notice stays one
 # page and the existing fixtures are unaffected.
 CHARS_PER_TEXT_PAGE = 3_000
@@ -87,5 +90,6 @@ CHARS_PER_TEXT_PAGE = 3_000
 # page is about one `CHARS_PER_TEXT_PAGE`, so no real page of a legal document
 # comes close, and the product's ceiling becomes
 # `max_document_pages * MAX_PAGE_CHARS` characters per upload
-# (20 * 12,000 = 240,000) instead of the ~50 MiB a DOCX zip could inflate to.
+# (100 * 12,000 = 1,200,000) instead of the ~50 MiB a DOCX zip could
+# inflate to.
 MAX_PAGE_CHARS = 4 * CHARS_PER_TEXT_PAGE

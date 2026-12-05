@@ -44,9 +44,14 @@ to a caller; instead, `extract_pages` raises `ExtractionError(reason=
 tell the user plainly that the scan could not be read. There is no OCR
 anywhere in this module.
 
-**One limit governs every format, and `page_count` is how it is
-expressed.** `page_count` bounds three things at once -- the page cap
-(`Settings.max_document_pages`), the quota charge
+**`page_count` is how every limit is expressed, and there are two caps
+because "page" means two things.** A PDF declares its own pages and is
+bounded by `Settings.max_document_pages`; `text/plain` and `.docx` declare
+none, are cut at `CHARS_PER_TEXT_PAGE`, and are bounded by
+`Settings.max_text_document_pages` -- the same limit stated in the unit that
+applies to them (see `page_cap_for`, which is the single place that choice is
+made). Either way `page_count` bounds three things at once -- the page cap,
+the quota charge
 (`max(1, ceil(page_count / PAGES_PER_QUOTA_UNIT))`) and, through
 `chunk_pages`, how many encrypted excerpt rows one upload can create. It is
 therefore only a real bound if it is a function of extracted VOLUME for
@@ -129,7 +134,7 @@ _PDF_MAGIC = b"%PDF-"
 _DOCX_MAGIC = b"PK\x03\x04"  # ZIP local file header signature; DOCX is a ZIP container.
 
 # Defends against a DOCX zip bomb: a legitimate legal document, even at the
-# 20-page cap, does not come close to this much text once inflated. Checked
+# page cap, does not come close to this much text once inflated. Checked
 # against the zip central directory's declared sizes -- read without
 # decompressing anything -- before `python-docx` is ever asked to open the
 # file.
@@ -198,7 +203,7 @@ def extract_pages(data: bytes, content_type: str, settings: Settings) -> tuple[E
         # The only content type left in `ALLOWED_CONTENT_TYPES`.
         pages = _extract_text_pages(data)
 
-    _require_page_count_within_cap(len(pages), settings)
+    _require_page_count_within_cap(len(pages), page_cap_for(content_type, settings))
     _require_page_volume_within_cap(pages)
 
     if not any(page.text.strip() for page in pages):
@@ -323,8 +328,29 @@ def _extract_docx_pages(data: bytes) -> tuple[ExtractedPage, ...]:
     return _paginate(text)
 
 
-def _require_page_count_within_cap(page_count: int, settings: Settings) -> None:
-    """Refuse a document with more than `Settings.max_document_pages` pages.
+def page_cap_for(content_type: str, settings: Settings) -> int:
+    """Return the page cap that governs `content_type`.
+
+    Two caps, because a "page" means two different things here. A PDF
+    declares its own pages and `Settings.max_document_pages` bounds how many
+    of them we will read. `text/plain` and `.docx` declare none: this module
+    cuts them at `CHARS_PER_TEXT_PAGE`, so their page count is really a
+    quantity of text, and `Settings.max_text_document_pages` is the cap
+    expressed in the unit that actually applies to them.
+
+    `.docx` is grouped with `text/plain` rather than with PDF because it is
+    paginated at the identical stride. Capping `text/plain` alone would mean
+    the same bytes are accepted or refused according to the file extension,
+    which is the asymmetry the final whole-plan review's HIGH-2 closed --
+    there a `.docx` escaped the cap; here a `.docx` would escape it again.
+    """
+    if content_type == _PDF_CONTENT_TYPE:
+        return settings.max_document_pages
+    return settings.max_text_document_pages
+
+
+def _require_page_count_within_cap(page_count: int, cap: int) -> None:
+    """Refuse a document with more than `cap` pages.
 
     Applied to EVERY content type (Plan 6 Task 15), not only PDF. The PDF
     path keeps its own earlier check because there it is also a cost control
@@ -332,11 +358,14 @@ def _require_page_count_within_cap(page_count: int, settings: Settings) -> None:
     decoded -- but relying on that alone left `text/plain` with no page cap at
     all, and therefore no bound on either its quota cost or the number of
     excerpt rows one upload could create (see `CHARS_PER_TEXT_PAGE`).
+
+    `cap` is passed in rather than read off `Settings` here because which cap
+    applies depends on the content type -- see `page_cap_for`.
     """
-    if page_count > settings.max_document_pages:
+    if page_count > cap:
         raise ExtractionError(
             "too_many_pages",
-            f"This document has more than {settings.max_document_pages} pages.",
+            f"This document has more than {cap} pages.",
         )
 
 

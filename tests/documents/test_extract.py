@@ -365,8 +365,15 @@ def test_a_docx_and_the_same_text_as_txt_report_the_same_page_count() -> None:
 
 
 def test_a_docx_past_the_page_cap_is_refused_like_a_long_text_file() -> None:
-    """The cap that already existed now actually fires for `.docx`."""
-    settings = _settings(max_document_pages=2)
+    """The cap that already existed now actually fires for `.docx`.
+
+    Expressed through `max_text_document_pages`, because `.docx` is one of
+    the formats this project paginates itself and is therefore governed by
+    the text cap, not the PDF one (see `page_cap_for`). The assertion it
+    protects is unchanged: a `.docx` past the cap is refused exactly as the
+    same text would be.
+    """
+    settings = _settings(max_text_document_pages=2)
     paragraph = "z" * CHARS_PER_TEXT_PAGE
     data = _docx_bytes([paragraph] * 5)
 
@@ -532,3 +539,108 @@ def test_parse_excerpt_id_returns_none_for_anything_else() -> None:
     """A stored claim is data: a malformed id must not break a transcript."""
     for value in ("", "doc:", "doc:abc:p1", "acts_india_v1:1:0", "doc:a:pX:0"):
         assert parse_excerpt_id(value) is None
+
+
+# --- the page cap at its default: what a real legal document needs -----------
+
+
+def test_a_text_document_past_the_old_sixty_thousand_character_limit_is_read() -> None:
+    """The regression this change exists to prevent coming back.
+
+    `max_document_pages` was 20, and `text/plain` has no pages of its own --
+    it is paginated at `CHARS_PER_TEXT_PAGE` -- so any text document over
+    ~60,000 characters was refused as `too_many_pages`. That is well short of
+    a long lease, a chargesheet or a full judgment, which is exactly the
+    paperwork this feature exists to read. Set the cap back to 20 and this
+    raises `ExtractionError`.
+    """
+    paragraph = "the tenant shall pay rent monthly. " * 20
+    text = "\n\n".join([paragraph] * 120)
+    assert len(text) > 60_000, "the fixture must exceed the old limit to prove anything"
+
+    pages = extract_pages(text.encode(), _TEXT_TYPE, _settings())
+
+    assert len(pages) > 20
+    assert [page.page_number for page in pages] == list(range(1, len(pages) + 1))
+
+
+def test_the_page_cap_still_fires_for_text_beyond_the_new_default() -> None:
+    """Raised, not removed: the cap is what keeps one upload's quota charge
+    and encrypted excerpt rows bounded, so it must still refuse."""
+    settings = _settings()
+    oversized = "x" * (CHARS_PER_TEXT_PAGE * (settings.max_document_pages + 2))
+
+    with pytest.raises(ExtractionError) as exc_info:
+        extract_pages(oversized.encode(), _TEXT_TYPE, settings)
+
+    assert exc_info.value.reason == "too_many_pages"
+
+
+def test_every_self_paginated_format_shares_the_text_cap() -> None:
+    """The HIGH-2 invariant must survive the text cap existing at all.
+
+    `.docx` has no pagination of its own either -- it is cut at
+    `CHARS_PER_TEXT_PAGE` exactly as `text/plain` is -- so if the text cap
+    governed only `.txt`, saving the same bytes as `.docx` would bypass it.
+    That is the HIGH-2 asymmetry in reverse, and this is what forbids it.
+    """
+    settings = _settings(max_text_document_pages=2, max_document_pages=100)
+    paragraph = "w" * CHARS_PER_TEXT_PAGE
+    text = "\n\n".join([paragraph] * 5)
+
+    with pytest.raises(ExtractionError) as text_error:
+        extract_pages(text.encode(), _TEXT_TYPE, settings)
+    with pytest.raises(ExtractionError) as docx_error:
+        extract_pages(_docx_bytes([paragraph] * 5), _DOCX_TYPE, settings)
+
+    assert text_error.value.reason == "too_many_pages"
+    assert docx_error.value.reason == "too_many_pages"
+
+
+def test_a_hundred_kilobyte_text_document_is_accepted() -> None:
+    """The default this change exists to deliver: 100,000 characters of text
+    paginates to 34 pages at `CHARS_PER_TEXT_PAGE`, and 34 is the default
+    `max_text_document_pages`, so it is read rather than refused."""
+    text = "a" * 100_000
+
+    pages = extract_pages(text.encode(), _TEXT_TYPE, _settings())
+
+    assert len(pages) == 34
+
+
+def test_text_past_the_text_cap_is_still_refused() -> None:
+    """Settable and larger, not absent: the cap is what bounds one upload's
+    quota charge and its encrypted excerpt rows."""
+    settings = _settings()
+    oversized = "b" * (CHARS_PER_TEXT_PAGE * settings.max_text_document_pages + 1)
+
+    with pytest.raises(ExtractionError) as exc_info:
+        extract_pages(oversized.encode(), _TEXT_TYPE, settings)
+
+    assert exc_info.value.reason == "too_many_pages"
+    assert str(settings.max_text_document_pages) in str(exc_info.value)
+
+
+def test_the_text_cap_is_independent_of_the_pdf_cap() -> None:
+    """Two settings, two formats. A PDF's pages are real and its own; the
+    text cap must not govern them, and the PDF cap must not govern text."""
+    settings = _settings(max_document_pages=3, max_text_document_pages=1)
+    two_page_text = "\n\n".join(["c" * CHARS_PER_TEXT_PAGE] * 2)
+
+    pdf_pages = extract_pages(
+        _text_pdf_bytes(["page one", "page two"]), _PDF_TYPE, settings
+    )
+    with pytest.raises(ExtractionError):
+        extract_pages(two_page_text.encode(), _TEXT_TYPE, settings)
+
+    assert len(pdf_pages) == 2
+
+
+def test_the_text_cap_is_settable_from_the_environment(monkeypatch) -> None:
+    """The operator-facing half of the request: it is configuration, not a
+    constant recompiled into the image."""
+    monkeypatch.setenv("OPENLAW_VAQUILL_ROOT", "/tmp/v")
+    monkeypatch.setenv("OPENLAW_KANOONGPT_ROOT", "/tmp/k")
+    monkeypatch.setenv("OPENLAW_MAX_TEXT_DOCUMENT_PAGES", "7")
+
+    assert Settings().max_text_document_pages == 7

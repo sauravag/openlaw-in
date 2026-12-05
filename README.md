@@ -136,7 +136,9 @@ outcome this is designed to prevent. Concretely:
   up to 25 documents may be filed per conversation (3 in the authenticated
   mode). Still bounded, because context windows and memory are finite and not
   because of policy: `OPENLAW_MAX_UPLOAD_BYTES` (10 MiB) and
-  `OPENLAW_MAX_DOCUMENT_PAGES` (20), the page cap being also the citation unit.
+  `OPENLAW_MAX_DOCUMENT_PAGES` (100 for PDF) and
+  `OPENLAW_MAX_TEXT_DOCUMENT_PAGES` (34, about 100 KB, for plain text and
+  `.docx`), the page cap being also the citation unit.
   The 90-day hallucination-log and audit-log purges still run (diagnostics,
   not your documents).
 - Purging a conversation cascades to its messages and every document filed
@@ -232,7 +234,8 @@ flattering.
 |---|---|---|
 | Content types | `application/pdf`, `text/plain`, `.docx` | `openlaw.documents.ALLOWED_CONTENT_TYPES` |
 | Maximum upload size | 10 MiB | `OPENLAW_MAX_UPLOAD_BYTES` |
-| Maximum pages per document | 20 | `OPENLAW_MAX_DOCUMENT_PAGES` |
+| Maximum pages per PDF | 100 | `OPENLAW_MAX_DOCUMENT_PAGES` |
+| Maximum pages per plain-text or `.docx` file | 34 (~100 KB of text) | `OPENLAW_MAX_TEXT_DOCUMENT_PAGES` |
 | Documents per conversation | 3 | `OPENLAW_MAX_DOCUMENTS_PER_CONVERSATION` |
 | Quota cost | `max(1, ceil(pages / 5))` units | `openlaw.documents.PAGES_PER_QUOTA_UNIT` |
 | Excerpts reaching the model | at most 6, 1,200 chars each, 12,000 total | `openlaw.documents.context` |
@@ -258,17 +261,37 @@ single page whatever its size until the final whole-plan review: a 124 KB file
 expanding to 20.2 MB of text was accepted as one page, one quota unit and
 ~28,000 encrypted rows, while the same text as `.txt` was refused.
 
-**A plain-text or Word file over about 60 KB of text is refused, and this is
-documented rather than fixed.** 60,000 characters is 20 pages at 3,000 per
-page, and anything past that crosses the 20-page cap. Raising the text page size
-was considered and rejected: `max_document_pages` is simultaneously the page
-cap, the basis of the `ceil(pages / 5)` quota charge, and the unit a reader
-sees in a document citation, so making a text "page" six or ten times larger
-than a PDF page would make the same quota charge mean different amounts of
-work and the same page number mean different amounts of text. The cap is
-honest as it stands; a 60 KB `.txt` legal document is also well outside what
-this feature is for. Operators who genuinely need more can raise
-`OPENLAW_MAX_DOCUMENT_PAGES`, at a proportional cost in quota and context.
+**Plain text and `.docx` have their own page cap, and it is configuration.**
+`OPENLAW_MAX_TEXT_DOCUMENT_PAGES` defaults to 34 pages, which at 3,000
+characters a page is 102,000 characters -- about 100 KB of text. The cap used
+to be shared with PDF at 20 pages, refusing any text document past ~60 KB:
+well short of a long lease, a chargesheet or a full judgment, which is the
+paperwork this feature exists to read.
+
+Two caps rather than one because a "page" means two different things. A PDF
+declares its own pages, and `OPENLAW_MAX_DOCUMENT_PAGES` (100) bounds how many
+of them are read. Plain text and `.docx` declare none: they are cut at
+`openlaw.documents.CHARS_PER_TEXT_PAGE`, so their page count is really a
+quantity of text, and the ceiling that makes sense for them is stated in that
+unit instead. `openlaw.documents.extract.page_cap_for` is the single place
+that choice is made.
+
+What was NOT changed is the size of a text page, and that is what keeps this
+safe. A page is simultaneously the cap, the basis of the `ceil(pages / 5)`
+quota charge, and the unit a reader sees in a document citation, so making a
+text "page" six or ten times larger than a PDF page would make the same quota
+charge mean different amounts of work and the same page number mean different
+amounts of text. Raising how many pages are allowed keeps all three meanings
+intact.
+
+The text cap governs `.docx` as well as `.txt` deliberately. A `.docx` is
+paginated at the identical stride, so capping `.txt` alone would mean the same
+bytes are accepted or refused according to the file extension -- the asymmetry
+the final whole-plan review's HIGH-2 closed, running the other way. A
+full-size text upload meters at 7 quota units; the per-document worst case is
+still PDF, at 100 pages of `MAX_PAGE_CHARS` -- 1,200,000 characters, about
+1,000 encrypted excerpt rows. Operators who want the old behaviour can set
+`OPENLAW_MAX_TEXT_DOCUMENT_PAGES=20`.
 
 ### Encryption at rest, and what rotating the key destroys
 

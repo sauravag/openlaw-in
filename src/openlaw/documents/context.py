@@ -21,7 +21,8 @@ top of that, `excerpt_id` is validated to always start with
 corpus pipeline can produce an id that does).
 
 **Selection costs nothing and touches no vector store.** A document is at
-most 20 pages, so its excerpts number in the dozens, not millions. Ranking
+most `Settings.max_document_pages` pages (100 by default), so its excerpts
+number in the hundreds -- about 1,000 in the PDF worst case -- not millions. Ranking
 them is done with the project's existing BM25 implementation
 (`openlaw.index.sparse`) run entirely in process: `tokenise` and
 `bm25_term_weight` supply the term-frequency half; this module supplies a

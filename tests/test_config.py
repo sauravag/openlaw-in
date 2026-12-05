@@ -457,7 +457,8 @@ def test_document_limit_defaults_match_the_pinned_values(monkeypatch) -> None:
     settings = Settings()
 
     assert settings.max_upload_bytes == 10_485_760
-    assert settings.max_document_pages == 20
+    assert settings.max_document_pages == 100
+    assert settings.max_text_document_pages == 34
     assert settings.max_documents_per_conversation == 3
     assert settings.anonymous_upload_ttl_hours == 24
     assert settings.anonymous_conversation_ttl_hours == 24
@@ -505,7 +506,8 @@ def test_env_example_uploads_settings_parse_and_default_to_disabled() -> None:
     assert not example.document_encryption_key
     assert not example.document_encryption_key_previous
     assert example.max_upload_bytes == 10_485_760
-    assert example.max_document_pages == 20
+    assert example.max_document_pages == 100
+    assert example.max_text_document_pages == 34
     assert example.max_documents_per_conversation == 3
     assert example.anonymous_upload_ttl_hours == 24
     assert example.anonymous_conversation_ttl_hours == 24
