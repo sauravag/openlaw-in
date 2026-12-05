@@ -62,10 +62,12 @@ decisions** (see task-8-report.md for the full accounting):
   the query-side sparse vector is built from that text, independently of the
   dense vector.
 - Graph expansion (`merge_chunks` folding in `expand_chunks` output) runs
-  only when `Settings.graph_expansion_enabled` is True (default False) AND a
-  caller supplies `expand_fn`. Nothing else in the codebase reads this
-  setting yet, so skipping the gate here would leave the default-off
-  decision inert. `expand_fn` is injected rather than this module calling
+  only when `Settings.graph_expansion_enabled` is True (default True since
+  2026-12-05) AND a caller supplies `expand_fn`. Nothing else in the codebase
+  reads this setting yet, so skipping the gate here would leave an operator's
+  `OPENLAW_GRAPH_EXPANSION_ENABLED=false` inert -- which is now the switch
+  that matters, since it is the only way back to search-only answers.
+  `expand_fn` is injected rather than this module calling
   `openlaw.graph.queries.expand_chunks` itself, because that query returns
   bare `(id, label, source_url)` rows with no chunk text: resolving real,
   citable text for an expanded row is a separate concern this task does not

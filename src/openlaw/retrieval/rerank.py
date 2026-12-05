@@ -26,9 +26,24 @@ rather than attempting a general relevance ordering on graph-expanded rows —
 no principled one exists without re-embedding them against the query, which
 is retrieval again at higher cost.
 
-**Graph expansion is OFF the request path by default (fix round 2, Plan 3
-Task 3).** `Settings.graph_expansion_enabled` (env `OPENLAW_GRAPH_EXPANSION_
-ENABLED`) defaults to `False`. This is not "the graph was a mistake" — the
+**Graph expansion is ON the request path by default since 2026-12-05, by
+operator decision.** `Settings.graph_expansion_enabled` (env
+`OPENLAW_GRAPH_EXPANSION_ENABLED`) defaults to `True`.
+
+**The measured case below is why it used to be off, and NONE of it has been
+retested or falsified.** It is kept in full, unedited, because it is the only
+record of what turning this on costs. Read it before relying on expansion,
+and read "When to turn it back on" as the conditions that were NOT met when
+the default was flipped. Two further consequences of the default being on:
+Neo4j becomes a hard dependency of answering (`openlaw.api.deps`'
+`build_expand_fn` has no exception handling, so an unreachable Neo4j makes
+every question a 500 instead of degrading to the search-only answer), and
+`_resolve_expanded_chunks` drops rows with no `source_url`, which only
+`Section` nodes carry.
+
+The original reasoning, as written when the default was `False`:
+
+This is not "the graph was a mistake" — the
 knowledge graph, `expand_chunks`, and everything in this module are correct
 code serving a data condition that does not hold yet. Two measured facts
 drove the default:
@@ -57,9 +72,9 @@ risk (a validly-cited, legally wrong answer), and a missed citation is not.
 The safe default is therefore to call `search()` alone and never call
 `expand_chunks`/`merge_chunks` at all in the ordinary request path.
 
-**When to turn it back on.** Flip `graph_expansion_enabled` only once one of
-these becomes true, and re-verify against real queries before shipping the
-flip, not just on the strength of a corpus-wide count:
+**When it would be safe to have on.** These were the conditions written for
+re-enabling it; the 2026-12-05 flip did not wait for either, so they now read
+as known, accepted risk rather than as a gate:
 1. `INTERPRETS` density on retrieved sections becomes measurably non-trivial
    (i.e. a meaningful share of real queries' primary hits have at least one
    real interpreting judgment) — the corpus needs better section-act

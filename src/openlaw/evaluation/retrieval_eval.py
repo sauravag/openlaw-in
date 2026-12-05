@@ -12,10 +12,12 @@ anecdote instead of numbers (see rulings-addendum.md and task-9-report.md):
    set instead of resting on three anecdotes.
 2. **Does graph expansion help?** `evaluate_graph_expansion` compares recall
    from primary hybrid hits alone against primary-plus-graph-expanded hits.
-   `Settings.graph_expansion_enabled` defaults to False (see
-   `openlaw.retrieval.rerank`'s module docstring) because live measurement
-   found it returned zero interpreting judgments on three queries and mostly
-   injected supernode noise via `REFERENCES`. This function measures whether
+   `Settings.graph_expansion_enabled` defaults to True since 2026-12-05, but
+   the measurement that once held it off still stands (see
+   `openlaw.retrieval.rerank`'s module docstring): zero interpreting
+   judgments on three live queries, and supernode noise via `REFERENCES`.
+   That makes this function the thing to run before trusting the new
+   default. This function measures whether
    that verdict holds on whatever real, gold-labelled questions exist.
 3. **What is the actual recall@10?** Both functions report against
    `openlaw.evaluation.metrics.RECALL_K` by default, the spec's release-gate

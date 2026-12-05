@@ -54,11 +54,28 @@ class Settings(BaseSettings):
     # keeps "leave unset to fetch from the Hub" true for an empty value, not
     # just for a genuinely absent one.
     nano_model_dir: Path | None = None
-    # Graph expansion (Plan 3 T3, fix round 2): OFF by default. Everything
-    # expansion adds becomes citable, and live measurement showed it is
-    # mostly filler today -- see the full reasoning and the specific
-    # re-enable condition in `openlaw.retrieval.rerank`'s module docstring.
-    graph_expansion_enabled: bool = False
+    # Graph expansion: ON by default, by operator decision on 2026-12-05,
+    # reversing the Plan 3 T3 fix-round-2 default.
+    #
+    # Read `openlaw.retrieval.rerank`'s module docstring before changing this
+    # back or relying on it: the measured case AGAINST expansion still stands
+    # and has not been retested. Only ~4% of INTERPRETS edges reach a real
+    # Section, INTERPRETS fired zero times across three live questions, and
+    # REFERENCES fans out through supernodes (one hit referencing the IT Act
+    # 2000, which 6,405 sections reference, pulled in unrelated SEBI/TRAI
+    # material). Everything expansion adds becomes CITABLE, so its failure
+    # mode is a validly-cited, legally wrong answer.
+    #
+    # Two operational consequences of the default being on:
+    #   * Neo4j becomes a hard dependency of answering. `api.deps`'
+    #     `build_expand_fn` has no exception handling, so an unreachable
+    #     Neo4j turns every question into a 500 rather than degrading to the
+    #     search-only answer Qdrant could still serve.
+    #   * `api.deps._resolve_expanded_chunks` drops rows without a
+    #     `source_url`, and only `Section` nodes carry one, so in practice
+    #     expansion contributes far less than the graph holds.
+    # Set OPENLAW_GRAPH_EXPANSION_ENABLED=false to get the old behaviour.
+    graph_expansion_enabled: bool = True
     # Per-role model configuration (Plan 3 T4): the generator does grounded
     # legal reasoning and warrants a frontier model; translation and
     # classification do not, and paying frontier prices for them is waste at

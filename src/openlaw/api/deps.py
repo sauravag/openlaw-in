@@ -43,6 +43,8 @@ from collections.abc import Callable
 from contextlib import AbstractContextManager
 from typing import Protocol
 
+import logging
+
 import httpx
 from fastapi import FastAPI
 from pydantic import ValidationError
@@ -109,6 +111,9 @@ EXPANSION_LIMIT = 20
 #: A resolved graph-expansion result: bare (id, label, source_url) rows from
 #: `openlaw.graph.queries.expand_chunks`, turned into citable `RetrievedChunk`s.
 ExpandFn = Callable[[list[str]], tuple[RetrievedChunk, ...]]
+
+
+logger = logging.getLogger(__name__)
 
 
 class SearchFn(Protocol):
@@ -373,19 +378,35 @@ def _resolve_expanded_chunks(rows: list[dict]) -> tuple[RetrievedChunk, ...]:
 def build_expand_fn(settings: Settings) -> ExpandFn:
     """Return the graph-expansion callable for `QdrantGraphRetriever`.
 
-    Gated on `settings.graph_expansion_enabled` (default `False`) -- see
-    `openlaw.retrieval.rerank`'s module docstring for the measured, current
-    reasons expansion is unsafe as a request-path default (the statute-to-
-    case-law bridge is too sparse, and `REFERENCES` fans out through shared-
-    Act supernodes). `QdrantGraphRetriever.retrieve` always calls `expand_fn`
+    Gated on `settings.graph_expansion_enabled` (default `True` since
+    2026-12-05) -- see `openlaw.retrieval.rerank`'s module docstring for the
+    measured reasons expansion was previously off (the statute-to-case-law
+    bridge is too sparse, and `REFERENCES` fans out through shared-Act
+    supernodes). `QdrantGraphRetriever.retrieve` always calls `expand_fn`
     unconditionally -- that is its tested contract -- so honouring the
-    project-wide default here, by returning a no-op when disabled, is what
-    keeps the documented "expansion is off by default" decision true for the
+    project-wide setting here, by returning a no-op when disabled, is what
+    keeps an operator's `OPENLAW_GRAPH_EXPANSION_ENABLED=false` real for the
     one call site the multilingual pipeline actually uses. Opens a fresh
     Neo4j driver per call rather than a shared one (module docstring, "what
     the default actually costs" -- a known, accepted inefficiency, correct
     but wasteful, left for a future task once request volume justifies a
     long-lived driver).
+
+    **Expansion can fail without failing the answer**, and that became
+    load-bearing when the default flipped on. Expansion is an enrichment: the
+    statutes and Supreme Court judgments Qdrant returned are already a
+    complete, citable answer without it. Before this guard existed, an
+    unreachable Neo4j propagated out of here and turned every question into a
+    500 -- reproduced on a developer machine, where a question about arrest
+    rights returned an error page while Qdrant had served every chunk needed
+    to answer it. Every failure is caught, logged at WARNING with its type,
+    and degraded to no expansion.
+
+    Deliberately `except Exception`, not `except ServiceUnavailable`: a
+    half-built graph, a Cypher error, a driver timeout and an auth failure
+    all have the same correct response, and enumerating the driver's
+    exception hierarchy here would mean a new one silently regains the power
+    to take down answering.
     """
     if not settings.graph_expansion_enabled:
         return lambda chunk_ids: ()
@@ -393,9 +414,18 @@ def build_expand_fn(settings: Settings) -> ExpandFn:
     def expand(chunk_ids: list[str]) -> tuple[RetrievedChunk, ...]:
         if not chunk_ids:
             return ()
-        with graph_driver(settings) as driver:
-            rows = expand_chunks(driver, chunk_ids, limit=EXPANSION_LIMIT)
-        return _resolve_expanded_chunks(rows)
+        try:
+            with graph_driver(settings) as driver:
+                rows = expand_chunks(driver, chunk_ids, limit=EXPANSION_LIMIT)
+            return _resolve_expanded_chunks(rows)
+        except Exception as error:  # noqa: BLE001 -- see the docstring
+            logger.warning(
+                "graph expansion failed; answering from retrieval alone. "
+                "error=%s: %s",
+                type(error).__name__,
+                error,
+            )
+            return ()
 
     return expand
 

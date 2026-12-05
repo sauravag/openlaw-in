@@ -694,14 +694,18 @@ def test_build_retrieval_context_passes_the_question_text_to_search(
 # --- Requirement 3: graph expansion is gated on the settings flag ---------
 
 
-def test_graph_expansion_is_skipped_by_default() -> None:
-    """Default settings have `graph_expansion_enabled=False`; an `expand_fn`
-    that raises if called proves it is never reached."""
+def test_graph_expansion_is_skipped_when_disabled() -> None:
+    """The flag gates expansion: an `expand_fn` that raises if called proves
+    it is never reached.
+
+    Stated explicitly rather than leaning on the default, which is now True.
+    The gate is what an operator without a reachable Neo4j falls back to, so
+    it has to keep working whichever way the default points."""
 
     def _raising_expand(chunk_ids: tuple[str, ...]) -> tuple[RetrievedChunk, ...]:
         raise AssertionError("expand_fn must not run when expansion is disabled")
 
-    settings = _settings(qdrant_url=_QDRANT_URL)
+    settings = _settings(qdrant_url=_QDRANT_URL, graph_expansion_enabled=False)
     assert settings.graph_expansion_enabled is False
 
     context = build_retrieval_context(

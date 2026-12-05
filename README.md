@@ -3,6 +3,58 @@
 Free, open-source legal aid for India. Every legal claim is backed by a citation
 that resolves to a government source document.
 
+## What it looks like
+
+Screenshots of the default build — **Mode A: no account, no sign-in, no quota**
+— answering real questions against the live corpus. Nothing here is mocked.
+
+![The OpenLaw.in home screen. A "What this is" panel states that the service is
+free with no account, that every answer is built only from law it can cite, and
+that it is not a lawyer. A sidebar lists six national helplines as tappable
+numbers, and three example questions sit below
+them.](docs/images/mode-a-home.png)
+
+The helplines are not decoration: they are present before the first question is
+asked, and they survive every refusal and every failure path, because the most
+useful thing this software can do for some readers is hand them a phone number.
+
+### An answer
+
+Asking *"What must the police do when they arrest someone?"* — a question whose
+answer is central law, so it does not depend on which state you are in:
+
+![The answer, headed "What the law says". It sets out the arrest memorandum and
+identification requirements, Section 50 and Section 50A of the Code of Criminal
+Procedure, the medical examination requirement, the 24-hour limit under Section
+167, the D.K. Basu v. State of West Bengal guidelines, and a 2025 Supreme Court
+holding that grounds of arrest must be given in
+writing.](docs/images/mode-a-answer-arrest.png)
+
+### Where it comes from
+
+Every answer ends with the sources it was built from, each one a link to the
+government document:
+
+![A "Where this comes from" panel listing four Code of Criminal Procedure
+provisions on indiacode.nic.in and six Supreme Court judgments with their
+decision dates, each linking to the Supreme Court judgment
+archive.](docs/images/mode-a-sources.png)
+
+Two honest notes about that panel. Supreme Court judgments show as case ids
+(`Case 2013_INSC_458`) rather than case names, because the corpus records no
+title for them and this interface will not invent one. And the same Act can
+appear several times — those are different sections of it, deduplicated by
+provision text rather than by title, which is why the capitalisation varies.
+
+### On a phone
+
+Most of the people this is for are on a cheap phone, so that is the layout that
+matters. The helplines collapse to a grid that is still reachable in one tap:
+
+![The same answer at phone width. The helplines are a compact six-cell grid
+across the top with a Help button, the answer text fills the screen, and the
+question box is pinned to the bottom.](docs/images/mode-a-phone.png)
+
 **New here?** The one hard step is getting a corpus. Jump to
 [Step one: choose a corpus](#step-one-choose-a-corpus) — it is a three-way
 decision (download from 4 GiB up, build it yourself over weeks, or run with
@@ -855,12 +907,15 @@ Draft the dataset README from [`docs/dataset-card.md`](docs/dataset-card.md),
 which carries the two upstream licences, the attribution they require, and
 the embedder-compatibility warning that **must** travel with these vectors.
 
-**Optional -- the knowledge graph.** Graph expansion is OFF by default
-(`OPENLAW_GRAPH_EXPANSION_ENABLED=false`, see `.env.example`) because live
-measurement showed it mostly adds filler at today's scale (see
-`openlaw.retrieval.rerank`'s module docstring), and neither `/readyz` nor
-ordinary Q&A requires it. Build it only if you intend to turn that setting
-on, or want the PageRank/Louvain authority signals in Neo4j:
+**The knowledge graph.** Graph expansion is ON by default since 2026-12-05
+(`OPENLAW_GRAPH_EXPANSION_ENABLED=true`, see `.env.example`), so **Neo4j is
+required for answering** unless you set it back to `false`: there is no
+degradation path, and an unreachable Neo4j makes every question return 500.
+The measurement that previously kept it off has not been falsified -- live
+testing found it mostly adds filler at today's scale, and everything it adds
+is citable (see `openlaw.retrieval.rerank`'s module docstring). Build the
+graph if you are leaving the default on, or want the PageRank/Louvain
+authority signals in Neo4j:
 
     python scripts/build_graph.py              # ~1.3M nodes, ~1.9M edges, resumable
     python scripts/run_gds.py                  # PageRank + Louvain, run once per corpus release

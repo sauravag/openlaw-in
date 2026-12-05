@@ -9,6 +9,9 @@ embedding model or makes a network call, matching every other test in this
 project (see `tests/api/test_routes.py`'s module docstring).
 """
 
+import logging
+
+from neo4j.exceptions import ServiceUnavailable
 import pytest
 from fastapi.testclient import TestClient
 
@@ -957,3 +960,49 @@ def test_build_fetch_fn_leaves_an_unscoped_turn_unscoped(monkeypatch) -> None:
     deps_module._build_fetch_fn("c", _settings(), None)(("KAHC_1",))
 
     assert seen["court_codes"] == ()
+
+
+# --- expansion must not be able to take the answer down with it -------------
+
+
+def test_expansion_degrades_to_nothing_when_neo4j_is_unreachable(
+    monkeypatch, caplog
+) -> None:
+    """A graph outage must cost the expansion, not the answer.
+
+    Expansion is on by default since 2026-12-05, so Neo4j went from optional
+    to load-bearing. Reproduced live before this guard existed: with Neo4j
+    down, `POST /ask` returned 500 for every question, discarding a complete
+    statute-and-Supreme-Court answer that Qdrant had already served. A
+    citizen asking about arrest rights got an error page because an optional
+    enrichment subsystem was down.
+    """
+    import openlaw.api.deps as deps_module
+
+    def _unreachable(settings):
+        raise ServiceUnavailable("Couldn't connect to localhost:7687")
+
+    monkeypatch.setattr(deps_module, "graph_driver", _unreachable)
+    expand = deps_module.build_expand_fn(_settings(graph_expansion_enabled=True))
+
+    with caplog.at_level(logging.WARNING):
+        assert expand(["chunk-1"]) == ()
+
+    assert any("expansion" in record.message.lower() for record in caplog.records)
+
+
+def test_expansion_degrades_when_the_query_itself_fails(monkeypatch, caplog) -> None:
+    """Not only connection failures: a Cypher error, a timeout or a half-built
+    graph must degrade the same way."""
+    import openlaw.api.deps as deps_module
+
+    def _boom(driver, chunk_ids, limit):
+        raise RuntimeError("Cypher blew up")
+
+    monkeypatch.setattr(deps_module, "expand_chunks", _boom)
+    expand = deps_module.build_expand_fn(_settings(graph_expansion_enabled=True))
+
+    with caplog.at_level(logging.WARNING):
+        assert expand(["chunk-1"]) == ()
+
+    assert any("expansion" in record.message.lower() for record in caplog.records)
