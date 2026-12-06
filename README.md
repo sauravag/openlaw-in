@@ -123,9 +123,9 @@ Stated plainly, because a legal tool that overstates its coverage is dangerous:
 - `hc_judgments_v1` holds High Court judgments and is built to the same strict
   standard as `sc_judgments_v1` (`scripts/build_hc_index.py`). It is a **shared**
   collection holding multiple High Courts, distinguished by the `court_code`
-  payload field. All 25 are registered (`openlaw.corpus.high_courts`) and **14
+  payload field. All 25 are registered (`openlaw.corpus.high_courts`) and **15
   are published**, from **Punjab & Haryana High Court** (covering Punjab,
-  Haryana and the Chandigarh UT) to **Orissa High Court**; the slice
+  Haryana and the Chandigarh UT) to **Jharkhand High Court**; the slice
   table under "Step one: choose a corpus" lists every one. A High Court's judgments
   bind only within its own jurisdiction, which is why retrieval only searches
   this collection when a caller explicitly scopes a query to one of these
@@ -555,8 +555,8 @@ anything. There are three honest paths, and the third one is a real answer:
 
 | | What you get | What it costs | Start with |
 |---|---|---|---|
-| **1. Download a prebuilt corpus** — the default path | A working, queryable corpus. Pick the slices you need. | Minutes to a few hours. **4.2 GiB** for the national minimum, **98 GiB** for everything. | `python scripts/fetch_corpus.py --repo-id ... --revision ...` ([verified](#verified-downloads-and-why-you-must-pin-one)) |
-| **2. Build it yourself from the upstream datasets** | The same corpus, provably, from the two source datasets. | **more than five weeks** of local compute for the 14 published High Courts, plus a real Voyage API bill for the Supreme Court, plus ~**120 GB** of disk for raw datasets and index together. | [Corpus build](#corpus-build) |
+| **1. Download a prebuilt corpus** — the default path | A working, queryable corpus. Pick the slices you need. | Minutes to a few hours. **4.2 GiB** for the national minimum, **100 GiB** for everything. | `python scripts/fetch_corpus.py --repo-id ... --revision ...` ([verified](#verified-downloads-and-why-you-must-pin-one)) |
+| **2. Build it yourself from the upstream datasets** | The same corpus, provably, from the two source datasets. | **more than five weeks** of local compute for the 15 published High Courts, plus a real Voyage API bill for the Supreme Court, plus ~**120 GB** of disk for raw datasets and index together. | [Corpus build](#corpus-build) |
 | **3. Run with no corpus at all** | The application, end to end, honestly degraded. `/readyz` reports `degraded` and every question returns `unanswerable` — never a fabricated citation. | Minutes. **No corpus download.** | `docker compose up -d` |
 
 ### 1. Download a prebuilt corpus (recommended)
@@ -673,26 +673,27 @@ building a tenant-rights tool in Bengaluru needs 2.8M Bombay judgments.
 | `hc_judgments_v1/gujarat` — Gujarat | 1,399,852 | 5.0 GiB | ~13 GB |
 | `hc_judgments_v1/madhya-pradesh` — Madhya Pradesh | 970,908 | 3.2 GiB | ~9 GB |
 | `hc_judgments_v1/orissa` — Odisha | 868,932 | 2.5 GiB | ~8 GB |
-| **everything** | **28,822,992** | **98 GiB** | **~271 GB** |
+| `hc_judgments_v1/jharkhand` — Jharkhand | 776,238 | 2.5 GiB | ~7 GB |
+| **everything** | **29,599,230** | **100 GiB** | **~278 GB** |
 
 Download sizes are zstd-compressed parquet with float16 dense vectors,
 extrapolated from a measured 3,000-point sample of each slice. The Qdrant
 figures are what the collections actually occupy once restored, and are the
-number that matters for provisioning your disk. Fourteen of the 25 High Courts
-registered in `openlaw.corpus.high_courts` are published; the other 11 are
+number that matters for provisioning your disk. Fifteen of the 25 High Courts
+registered in `openlaw.corpus.high_courts` are published; the other 10 are
 queryable-but-empty and return nothing.
 
 ### 2. Build it yourself
 
 Every script is here and the full sequence is in [Corpus build](#corpus-build)
-below. Be clear-eyed about the cost before you start: the 14 published High
-Courts are ~27.5M chunks embedded locally with `voyage-4-nano`, which has
+below. Be clear-eyed about the cost before you start: the 15 published High
+Courts are ~28.3M chunks embedded locally with `voyage-4-nano`, which has
 measured out to more than **five weeks** of wall-clock compute on one
-machine, and the remaining 11 courts are still building; `sc_judgments_v1`
+machine, and the remaining 10 courts are still building; `sc_judgments_v1`
 is embedded locally with the same open-weight model, so it costs GPU time
 rather than money;
 and you need the two upstream datasets on disk first (see `.env.example` for
-their own size and licences) on top of the ~271 GB the finished index occupies.
+their own size and licences) on top of the ~278 GB the finished index occupies.
 Path 1 exists precisely so that nobody has to repeat this.
 
 Publishing a corpus you built is `scripts/export_corpus.py` — see
@@ -701,7 +702,7 @@ Publishing a corpus you built is `scripts/export_corpus.py` — see
 ### 3. Run with no corpus
 
 This is supported, not a broken state, and it is the fastest way to see
-whether this project is worth 98 GiB of your bandwidth:
+whether this project is worth 100 GiB of your bandwidth:
 
     cp .env.example .env     # set OPENLAW_ANTHROPIC_API_KEY
     docker compose up -d
@@ -930,11 +931,11 @@ and the web frontend -- in one command. It does **not** bring up a working
 corpus. Be clear-eyed about what that means before you start:
 
 - **The corpus does not ship in an image, but it is downloadable.** It is
-  **28,822,992 vectors** across `acts_india_v1` + `sc_judgments_v1` +
-  `hc_judgments_v1`, occupying **~271 GB** of Qdrant storage. Two ways to get
+  **29,599,230 vectors** across `acts_india_v1` + `sc_judgments_v1` +
+  `hc_judgments_v1`, occupying **~278 GB** of Qdrant storage. Two ways to get
   it, both covered in "Step one: choose a corpus" above:
   **`python scripts/fetch_corpus.py`** downloads prebuilt shards from a
-  Hugging Face dataset (from 4.2 GiB for the national minimum up to 98 GiB
+  Hugging Face dataset (from 4.2 GiB for the national minimum up to 100 GiB
   for everything) and is the path to take; building it yourself from the two
   datasets under "Data attribution" is ~30 days of local compute plus a paid
   Voyage API bill. `docker compose up` ships neither, for the same reason it
