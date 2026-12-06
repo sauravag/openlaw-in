@@ -21,8 +21,10 @@ import pyarrow.parquet as pq
 import pytest
 
 from openlaw.index.embed import EMBEDDING_DIMENSIONS
+from openlaw.index.corpus_trust import IntegrityError
 from openlaw.index.publish import (
     ExportTarget,
+    court_code_filter,
     point_to_row,
     rows_to_table,
 )
@@ -43,6 +45,14 @@ def _load() -> ModuleType:
 fetch_corpus = _load()
 
 QDRANT = "http://qdrant.test:6333"
+CORPUS_VERSION = "v2026.08"
+
+
+def _options(tmp_path: Path) -> Any:
+    """FetchOptions pointing its checkpoints at a temp directory."""
+    return fetch_corpus.FetchOptions(
+        checkpoint_dir=tmp_path, batch_size=256, keep_downloads=False
+    )
 SC = ExportTarget(key="sc_judgments_v1", collection="sc_judgments_v1", court_code=None)
 DELHI = ExportTarget(
     key="hc_judgments_v1/delhi", collection="hc_judgments_v1", court_code="7_26"
@@ -389,3 +399,109 @@ def test_the_refusal_prints_a_copy_pasteable_delete_command() -> None:
         "curl -X DELETE 'http://qdrant.internal:6333/collections/sc_judgments_v1'"
         in refusal
     )
+
+
+# --- a checkpoint is a file on our disk; the points are in Qdrant -----------
+
+
+def _counting_handler(count: int, seen: list[dict[str, Any]] | None = None):
+    """Answer points/count with `count`, and anything else benignly."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/points/count"):
+            if seen is not None:
+                seen.append(json.loads(request.content))
+            return httpx.Response(200, json={"result": {"count": count}})
+        return httpx.Response(200, json={"result": {"points_count": count}})
+
+    return handler
+
+
+def test_restored_points_counts_exactly_and_scopes_to_the_court() -> None:
+    """A shared collection holds every court, so a per-court verification has
+    to filter -- otherwise Delhi's count would be the whole of
+    `hc_judgments_v1` and any missing court would pass."""
+    seen: list[dict[str, Any]] = []
+    client = httpx.Client(
+        transport=httpx.MockTransport(_counting_handler(1_053_138, seen))
+    )
+
+    got = fetch_corpus.restored_points(client, QDRANT, DELHI)
+
+    assert got == 1_053_138
+    assert seen[0]["exact"] is True
+    assert seen[0]["filter"] == court_code_filter("7_26")
+
+
+def test_restored_points_sends_no_filter_for_a_whole_collection() -> None:
+    seen: list[dict[str, Any]] = []
+    client = httpx.Client(
+        transport=httpx.MockTransport(_counting_handler(371_247, seen))
+    )
+
+    assert fetch_corpus.restored_points(client, QDRANT, SC) == 371_247
+    assert "filter" not in seen[0]
+
+
+def test_a_complete_checkpoint_over_an_empty_collection_is_not_reported_done(
+    tmp_path: Path,
+) -> None:
+    """The defect this exists to prevent.
+
+    The checkpoint lives on local disk; the points live in Qdrant. Wipe the
+    Qdrant volume and keep the checkpoint -- which is exactly what happens
+    when a storage volume is recreated -- and the fetch announced
+    "already complete" and exited 0 with an EMPTY collection. Missing law is
+    silent: the app answers, it just answers with less law.
+    """
+    manifest = {"points": 371_247, "shards": [{"name": "shard-00000.parquet"}]}
+    fetch_corpus.save_state(
+        SC,
+        tmp_path,
+        fetch_corpus.RestoreState(shard_index=1, row_offset=0, points=371_247),
+        CORPUS_VERSION,
+    )
+    client = httpx.Client(transport=httpx.MockTransport(_counting_handler(0)))
+
+    with pytest.raises(IntegrityError) as raised:
+        fetch_corpus.fetch_target(
+            client,
+            QDRANT,
+            SC,
+            manifest,
+            download=lambda name: tmp_path / name,
+            options=_options(tmp_path),
+            version=CORPUS_VERSION,
+        )
+
+    message = str(raised.value)
+    assert "sc_judgments_v1" in message
+    assert "0" in message and "371,247" in message
+
+
+def test_a_complete_checkpoint_matching_qdrant_is_still_reported_done(
+    tmp_path: Path, capsys
+) -> None:
+    """The guard must not break the ordinary resume: a checkpoint that agrees
+    with Qdrant is exactly what a re-run of a finished fetch looks like."""
+    manifest = {"points": 371_247, "shards": [{"name": "shard-00000.parquet"}]}
+    fetch_corpus.save_state(
+        SC,
+        tmp_path,
+        fetch_corpus.RestoreState(shard_index=1, row_offset=0, points=371_247),
+        CORPUS_VERSION,
+    )
+    client = httpx.Client(transport=httpx.MockTransport(_counting_handler(371_247)))
+
+    state = fetch_corpus.fetch_target(
+        client,
+        QDRANT,
+        SC,
+        manifest,
+        download=lambda name: tmp_path / name,
+        options=_options(tmp_path),
+        version=CORPUS_VERSION,
+    )
+
+    assert state.points == 371_247
+    assert "already complete" in capsys.readouterr().out

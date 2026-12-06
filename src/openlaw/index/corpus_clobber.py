@@ -5,6 +5,7 @@ Split out of `scripts/fetch_corpus.py`; behaviour is unchanged.
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import Any
 
 import httpx
 
@@ -54,6 +55,31 @@ def inspect_collection(
     )
     probe.raise_for_status()
     return Existing(points=points, matching=bool(probe.json()["result"]["points"]))
+
+
+def restored_points(client: httpx.Client, qdrant_url: str, target: ExportTarget) -> int:
+    """Return how many points Qdrant ACTUALLY holds for `target`, exactly.
+
+    `inspect_collection` cannot answer this. It reports the collection's
+    total, and `hc_judgments_v1` is shared across every High Court, so a
+    missing court would hide inside the other twenty-four's points. This
+    filters by `court_code` for a court slice and counts the whole
+    collection otherwise.
+
+    `exact: true` on purpose: the estimate Qdrant returns cheaply is fine for
+    "is anything here", which is what the clobber check asks, and useless for
+    "is all of it here", which is what verification asks. The exact count
+    needs the `court_code` payload index (`openlaw.index.hc_upsert
+    .COURT_CODE_INDEX`), which the restored collection has.
+    """
+    body: dict[str, Any] = {"exact": True}
+    if target.court_code is not None:
+        body["filter"] = court_code_filter(target.court_code)
+    response = client.post(
+        f"{qdrant_url}/collections/{target.collection}/points/count", json=body
+    )
+    response.raise_for_status()
+    return int(response.json()["result"]["count"])
 
 
 def _court_scoped_hint(target: ExportTarget) -> str:

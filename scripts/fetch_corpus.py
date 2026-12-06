@@ -123,6 +123,7 @@ from openlaw.index.corpus_clobber import (  # noqa: E402,F401
     clobber_refusal,
     inspect_collection,
     refuse_to_clobber,
+    restored_points,
 )
 from openlaw.index.corpus_trust import (  # noqa: E402
     REPO_ID_ENV,
@@ -535,6 +536,32 @@ def _shard_checkpointer(
     return record
 
 
+def _require_restored(
+    client: httpx.Client,
+    qdrant_url: str,
+    target: ExportTarget,
+    expected: int,
+    according_to: str,
+) -> None:
+    """Raise unless Qdrant holds exactly `expected` points for `target`.
+
+    Raised as `IntegrityError` because that is what this is: the corpus on
+    disk does not match the corpus the manifest describes, and `main` already
+    turns it into a non-zero exit with an INTEGRITY FAILURE line. Silence here
+    would ship an incomplete corpus that looks complete.
+    """
+    if not expected:
+        return
+    live = restored_points(client, qdrant_url, target)
+    if live != expected:
+        raise IntegrityError(
+            f"{target.key}: {according_to} says {expected:,} points, but "
+            f"{target.collection} holds {live:,} for this slice. Nothing is "
+            f"wrong with the download -- the points are not in Qdrant. Re-run "
+            f"with --restart to discard the checkpoint and restore it again."
+        )
+
+
 def fetch_target(
     client: httpx.Client,
     qdrant_url: str,
@@ -549,6 +576,12 @@ def fetch_target(
     names = shard_names(manifest)
     total = manifest.get("points") or target.expected_points
     if state.shard_index >= len(names):
+        # A checkpoint is a file on OUR disk; the points are in Qdrant. The two
+        # can disagree -- recreate the storage volume and the checkpoint
+        # survives it -- and when they did, this announced "already complete"
+        # and exited 0 over an empty collection. Missing law is silent: the app
+        # still answers, it just answers with less law behind it.
+        _require_restored(client, qdrant_url, target, total, "a checkpoint")
         print(f"[Fetch] {target.key}: already complete, {state.points:,} points")
         return state
     if state.points:
@@ -584,6 +617,10 @@ def fetch_target(
         )
         if not options.keep_downloads:
             shard.unlink(missing_ok=True)
+    # Every shard was verified against the manifest before it was written, but
+    # that proves the BYTES were right, not that Qdrant kept them. Count what
+    # is actually there before telling the operator this target is done.
+    _require_restored(client, qdrant_url, target, total, "this run")
     return state
 
 

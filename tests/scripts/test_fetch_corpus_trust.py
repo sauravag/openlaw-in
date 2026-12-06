@@ -108,6 +108,12 @@ class _Qdrant:
     def _handle(self, request: httpx.Request) -> httpx.Response:
         if request.method == "PUT" and request.url.path.endswith("/points"):
             self.writes += len(json.loads(request.content)["points"])
+        if request.url.path.endswith("/points/count"):
+            # Answer with what was actually written, so the post-restore
+            # verification in `fetch_target` is exercised rather than stubbed
+            # past: a fake that always agreed would hide the very mismatch
+            # that check exists to catch.
+            return httpx.Response(200, json={"result": {"count": self.writes}})
         return httpx.Response(200, json={"result": {"status": "completed"}})
 
 
