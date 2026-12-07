@@ -10,6 +10,7 @@ project (see `tests/api/test_routes.py`'s module docstring).
 """
 
 import logging
+from pathlib import Path
 
 from neo4j.exceptions import ServiceUnavailable
 import pytest
@@ -1006,3 +1007,26 @@ def test_expansion_degrades_when_the_query_itself_fails(monkeypatch, caplog) -> 
         assert expand(["chunk-1"]) == ()
 
     assert any("expansion" in record.message.lower() for record in caplog.records)
+
+
+def test_the_readme_does_not_tell_self_hosters_neo4j_is_required() -> None:
+    """The README described this guard backwards from the day it shipped.
+
+    `d152b34` turned expansion on by default *and* added the degradation
+    above in one commit, yet the paragraph announcing it read "there is no
+    degradation path, and an unreachable Neo4j makes every question return
+    500" -- the opposite of what that same commit did. The two tests above
+    prove the behaviour; nothing proved the sentence a self-hoster actually
+    reads, and spec criterion 12.7 is that someone can self-host from the
+    README alone. Being told a subsystem is mandatory when it is not is a
+    reason to provision a service you do not need, or to panic during an
+    outage the code already absorbs.
+
+    Whitespace is normalised so rewrapping the paragraph cannot break this.
+    """
+    readme = Path(__file__).resolve().parents[2] / "README.md"
+    prose = " ".join(readme.read_text(encoding="utf-8").split())
+
+    assert "there is no degradation path" not in prose
+    assert "unreachable Neo4j makes every question return 500" not in prose
+    assert "Neo4j is not required for answering" in prose

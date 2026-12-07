@@ -903,18 +903,35 @@ refusing to export if the worst-case cosine similarity falls below a floor
 costs nothing real and halves the download).
 
     python scripts/export_corpus.py --out data/export --verify-fp16
-    python scripts/export_corpus.py --out data/export --courts karnataka
+    python scripts/export_corpus.py --out data/export --courts karnataka \
+        --repo-id <your-org>/<your-repo>
     # then, with your own credentials -- this project does not run it for you:
     huggingface-cli upload --repo-type dataset <your-org>/<your-repo> data/export .
 
-Draft the dataset README from [`docs/dataset-card.md`](docs/dataset-card.md),
-which carries the two upstream licences, the attribution they require, and
-the embedder-compatibility warning that **must** travel with these vectors.
+Given `--repo-id` (or `OPENLAW_CORPUS_REPO_ID`) the export also writes the
+dataset's own card, `data/export/README.md`, from
+[`docs/dataset-card.md`](docs/dataset-card.md) -- which carries the two
+upstream licences, the attribution they require, and the
+embedder-compatibility warning that **must** travel with these vectors. Edit
+that source file, never the generated one. If you edit it after exporting,
+re-run the same command: every finished target short-circuits on its
+checkpoint, so the run costs seconds and re-renders the card.
+
+Deriving that card by hand is how it fell a publish behind on 2026-12-06,
+advertising fifteen High Courts over a dataset that already held sixteen, so
+`tests/test_published_corpus_claims.py` now fails if the generated card lags
+the source, if a court table's totals stop summing to its own rows, or if a
+published slice has no row at all.
 
 **The knowledge graph.** Graph expansion is ON by default since 2026-12-05
-(`OPENLAW_GRAPH_EXPANSION_ENABLED=true`, see `.env.example`), so **Neo4j is
-required for answering** unless you set it back to `false`: there is no
-degradation path, and an unreachable Neo4j makes every question return 500.
+(`OPENLAW_GRAPH_EXPANSION_ENABLED=true`, see `.env.example`), but **Neo4j is
+not required for answering**. Expansion is an enrichment, and the commit that
+flipped the default also made it fail safely: every error inside it is caught,
+logged at WARNING and degraded to no expansion, so an unreachable Neo4j costs
+you the expansion rather than the answer (`openlaw.api.deps.build_expand_fn`).
+`/readyz` deliberately does not check Neo4j -- expansion being off is a
+degraded-but-functional state, not an unready one -- so that WARNING line is
+your only signal that expansion has silently stopped contributing.
 The measurement that previously kept it off has not been falsified -- live
 testing found it mostly adds filler at today's scale, and everything it adds
 is citable (see `openlaw.retrieval.rerank`'s module docstring). Build the

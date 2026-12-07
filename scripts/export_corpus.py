@@ -20,15 +20,22 @@ checkpointed to `data/corpus_<target>_checkpoint.json` after every flushed
 shard (the same pattern as `scripts/build_hc_index.py`), and a re-run with
 no flags continues from the last completed shard.
 
+It also renders the dataset card to publish, `<out>/README.md`, from
+`docs/dataset-card.md` -- see `write_dataset_card`. Edit that card before
+exporting; if you edit it afterwards, re-run the same command, which
+costs seconds once the targets are checkpointed as finished.
+
 This script only ever READS Qdrant.
 
 Run:       python scripts/export_corpus.py --out data/export
 One court: python scripts/export_corpus.py --out data/export --courts karnataka
 Restart:   python scripts/export_corpus.py --out data/export --restart
+With card: python scripts/export_corpus.py --out data/export --repo-id an-org/a-corpus
 """
 
 import argparse
 import json
+import os
 import sys
 import time
 from dataclasses import dataclass, replace
@@ -42,6 +49,8 @@ import pyarrow.parquet as pq
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
 from openlaw.config import get_settings  # noqa: E402
+from openlaw.index.corpus_trust import REPO_ID_ENV  # noqa: E402
+from openlaw.index.dataset_card import render_dataset_card  # noqa: E402
 from openlaw.index.publish import (  # noqa: E402
     DENSE_VECTOR_NAME,
     ExportTarget,
@@ -59,6 +68,9 @@ from openlaw.index.publish import (  # noqa: E402
     write_checkpoint,
 )
 from openlaw.index.qdrant_http import build_index_client, call_with_retry  # noqa: E402
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+DATASET_CARD_SOURCE = REPO_ROOT / "docs" / "dataset-card.md"
 
 DEFAULT_OUT_DIR = Path("data/export")
 DEFAULT_CHECKPOINT_DIR = Path("data")
@@ -460,6 +472,14 @@ def build_parser() -> argparse.ArgumentParser:
         help="measure float16 fidelity on N sampled vectors first (default 2000)",
     )
     parser.add_argument("--fp16-floor", type=float, default=DEFAULT_FP16_FLOOR)
+    parser.add_argument(
+        "--repo-id",
+        default=os.environ.get(REPO_ID_ENV),
+        help=(
+            f"dataset repo id (or set {REPO_ID_ENV}); used only to render "
+            "the dataset card beside the shards. No default."
+        ),
+    )
     return parser
 
 
@@ -470,6 +490,41 @@ def clear_checkpoints(
     for target in targets:
         target.checkpoint_path(checkpoint_dir).unlink(missing_ok=True)
     print("[Export] --restart: checkpoints cleared")
+
+
+def write_dataset_card(out_dir: Path, repo_id: str | None) -> Path | None:
+    """Render the dataset card beside the shards, and return where it went.
+
+    The published card is a derivative of `docs/dataset-card.md`, and deriving
+    it by hand was forgotten once already: on 2026-12-06 the card went on
+    advertising fifteen High Courts over a dataset that held sixteen. Writing
+    it here means the card ships from the same command as the shards.
+
+    Edit `docs/dataset-card.md` before exporting. If you edit it afterwards,
+    re-run the same export command: every finished target short-circuits on
+    its checkpoint, so the run costs seconds and re-renders the card.
+
+    Returns None, with a printed reason, when no repo id is available --
+    there is no default repo id anywhere in this codebase on purpose.
+    """
+    destination = out_dir / "README.md"
+    if not repo_id:
+        print(
+            f"[Export] no --repo-id (or ${REPO_ID_ENV}), so {destination} was "
+            "left as it was; the published card may not describe this export"
+        )
+        return None
+
+    rendered = render_dataset_card(
+        DATASET_CARD_SOURCE.read_text(encoding="utf-8"), repo_id
+    )
+    out_dir.mkdir(parents=True, exist_ok=True)
+    destination.write_text(rendered, encoding="utf-8")
+    print(
+        f"[Export] wrote {destination} from "
+        f"{DATASET_CARD_SOURCE.relative_to(REPO_ROOT)} for {repo_id}"
+    )
+    return destination
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -519,6 +574,10 @@ def main(argv: list[str] | None = None) -> int:
         except TargetBusyError as exc:
             print(f"[Export] FAIL: {exc}")
             return 1
+
+    # Only after every target succeeded: a card that promises shards the
+    # export never wrote is worse than a stale one.
+    write_dataset_card(options.out_dir, args.repo_id)
     return 0
 
 
