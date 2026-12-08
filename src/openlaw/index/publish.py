@@ -181,6 +181,7 @@ PUBLISHED_COURT_SLUGS: tuple[str, ...] = (
     "jharkhand",
     "gauhati",
     "andhra-pradesh",
+    "himachal-pradesh",
 )
 
 #: Measured point counts, read from the live collections rather than
@@ -210,6 +211,7 @@ PUBLISHED_POINT_COUNTS: dict[str, int] = {
     "hc_judgments_v1/jharkhand": 776_238,
     "hc_judgments_v1/gauhati": 663_094,
     "hc_judgments_v1/andhra-pradesh": 651_579,
+    "hc_judgments_v1/himachal-pradesh": 619_868,
 }
 
 _UNSAFE_PATH_CHARACTERS = re.compile(r"[^A-Za-z0-9._-]+")
