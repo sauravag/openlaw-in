@@ -29,7 +29,7 @@ size_categories:
 > Nothing in this repository uploads anything — publishing needs the
 > publisher's own Hugging Face credentials and is their decision.
 
-Embedded, retrieval-ready Indian primary law: **32,069,224 chunks** of
+Embedded, retrieval-ready Indian primary law: **32,744,799 chunks** of
 legislation, regulator instruments, Supreme Court judgments and nineteen High
 Courts' judgments, with dense and sparse vectors, published as zstd parquet
 shards. It exists so that running OpenLaw.in — a free, open-source legal-aid
@@ -182,7 +182,13 @@ search scores wrongly — silently, with no error anywhere.
 | `hc_judgments_v1/andhra-pradesh` | Andhra Pradesh | 651,579 | 2.3 GiB | ~6 GB |
 | `hc_judgments_v1/himachal-pradesh` | Himachal Pradesh | 619,868 | 2.1 GiB | ~6 GB |
 | `hc_judgments_v1/calcutta` | West Bengal, Andaman & Nicobar Islands | 535,453 | 1.7 GiB | ~5 GB |
-| **Total** | | **32,069,224** | **109 GiB** | **~299 GB** |
+| `hc_judgments_v1/uttarakhand` | Uttarakhand | 307,144 | 1.0 GiB | ~3 GB |
+| `hc_judgments_v1/jammu-and-kashmir` | Jammu & Kashmir, Ladakh | 180,114 | 0.6 GiB | ~2 GB |
+| `hc_judgments_v1/tripura` | Tripura | 111,942 | 0.4 GiB | ~1 GB |
+| `hc_judgments_v1/manipur` | Manipur | 39,432 | 0.1 GiB | ~0.4 GB |
+| `hc_judgments_v1/meghalaya` | Meghalaya | 25,554 | 0.1 GiB | ~0.2 GB |
+| `hc_judgments_v1/sikkim` | Sikkim | 11,389 | 0.04 GiB | ~0.1 GB |
+| **Total** | | **32,744,799** | **111 GiB** | **~306 GB** |
 
 Download sizes are extrapolated from a measured 3,000-point sample of each
 slice; the Qdrant figures are what each collection actually occupies once
@@ -282,10 +288,13 @@ dangerous.
   any amendment, repeal or judgment after that snapshot. Always verify
   against the official source before relying on anything.
 - **English only.** Non-English chunks were filtered out at build time.
-- **19 of 25 High Courts.** The other 6 are registered in the application
-  (so they are *queryable*) but hold **no points** and return nothing.
-  Uttarakhand, Jammu & Kashmir, Tripura and the rest are not here yet; each is
-  added as its build finishes.
+- **All 25 High Courts are published**, as of the build that finished on
+  2026-12-09. The remaining coverage gaps are *within* each court rather
+  than between them: chunks whose citation could not be resolved to a
+  government URL were dropped before indexing, which cost 1.478% of Andhra
+  Pradesh and 0.611% of Jammu & Kashmir -- both reorganised states, whose
+  case metadata is split across two court codes -- and under 0.2%
+  everywhere else.
 - **No District or trial court decisions**, and **no consumer fora** (NCDRC
   and the State Commissions).
 - **Retrieval coverage is not corpus coverage.** 1,786,868 more judgments

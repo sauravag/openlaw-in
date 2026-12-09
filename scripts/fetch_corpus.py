@@ -1,6 +1,6 @@
 """Download a prebuilt OpenLaw corpus into your own Qdrant.
 
-This is step one of actually running OpenLaw.in. The corpus is ~299 GB of
+This is step one of actually running OpenLaw.in. The corpus is ~306 GB of
 Qdrant storage and roughly 30 days of local compute to build from the
 upstream datasets; this script downloads the finished vectors instead, in
 minutes to hours depending on how much of India you need.
@@ -66,6 +66,12 @@ Take only what you need. Approximate download sizes:
     hc_judgments_v1/andhra-pradesh       (651,579)         2.3 GiB
     hc_judgments_v1/himachal-pradesh     (619,868)         2.1 GiB
     hc_judgments_v1/calcutta             (535,453)         1.7 GiB
+    hc_judgments_v1/uttarakhand          (307,144)         1.0 GiB
+    hc_judgments_v1/jammu-and-kashmir    (180,114)         0.6 GiB
+    hc_judgments_v1/tripura              (111,942)         0.4 GiB
+    hc_judgments_v1/manipur              (39,432)          0.1 GiB
+    hc_judgments_v1/meghalaya            (25,554)          0.1 GiB
+    hc_judgments_v1/sikkim               (11,389)         0.04 GiB
 
 Statutes and the Supreme Court bind everywhere in India and are the useful
 minimum (~4.2 GiB). A High Court binds only in its own jurisdiction, so add
@@ -179,6 +185,12 @@ PUBLISHED_BYTES_PER_POINT: dict[str, int] = {
     "hc_judgments_v1/andhra-pradesh": 3763,
     "hc_judgments_v1/himachal-pradesh": 3707,
     "hc_judgments_v1/calcutta": 3362,
+    "hc_judgments_v1/uttarakhand": 3347,
+    "hc_judgments_v1/jammu-and-kashmir": 3396,
+    "hc_judgments_v1/tripura": 3708,
+    "hc_judgments_v1/manipur": 3504,
+    "hc_judgments_v1/meghalaya": 3670,
+    "hc_judgments_v1/sikkim": 4023,
 }
 
 

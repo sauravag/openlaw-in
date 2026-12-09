@@ -122,15 +122,41 @@ def test_each_court_row_quotes_qdrant_size_at_the_stated_rate(name: str) -> None
 
 @pytest.mark.parametrize("name", sorted(DOCUMENTS))
 def test_the_court_count_in_prose_matches_the_published_slugs(name: str) -> None:
+    """The prose must match the slug list, in either regime.
+
+    While courts were still building, these documents said "N of 25" and
+    named how many were outstanding. The build finished on 2026-12-09, and
+    prose still promising that courts are on their way is now simply false
+    -- a reader planning around "the rest are not here yet" would wait for
+    data that has already shipped. So the completed case asserts the
+    opposite: the documents say all 25 are published, and carry none of the
+    sentences that promise more.
+    """
     text = DOCUMENTS[name]
-    assert f"{len(PUBLISHED_COURT_SLUGS)} of 25 High Courts" in text or (
-        f"{len(PUBLISHED_COURT_SLUGS)}\n  are published" in text
-    ), f"{name}: prose does not state {len(PUBLISHED_COURT_SLUGS)} published courts"
-    remaining = f"other {25 - len(PUBLISHED_COURT_SLUGS)} "
-    assert remaining in text.lower(), (
-        f"{name}: prose does not state the remaining "
-        f"{25 - len(PUBLISHED_COURT_SLUGS)} courts"
+    published = len(PUBLISHED_COURT_SLUGS)
+    outstanding = 25 - published
+
+    if outstanding:
+        assert f"{published} of 25 High Courts" in text or (
+            f"{published}\n  are published" in text
+        ), f"{name}: prose does not state {published} published courts"
+        assert f"other {outstanding} " in text.lower(), (
+            f"{name}: prose does not state the remaining {outstanding} courts"
+        )
+        return
+
+    assert "all 25" in text.lower(), (
+        f"{name}: every court is published but the prose does not say so"
     )
+    for promise in (
+        "are still building",
+        "not here yet",
+        "queryable-but-empty and return nothing",
+    ):
+        assert promise not in text.lower(), (
+            f"{name}: every court is published, but the prose still promises "
+            f"more are coming: {promise!r}"
+        )
 
 
 # --- the published card, when an export is present ------------------------

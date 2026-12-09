@@ -91,7 +91,7 @@ def test_measured_per_court_counts_sum_to_the_measured_collection_total() -> Non
     per_court = sum(
         PUBLISHED_POINT_COUNTS[f"hc_judgments_v1/{slug}"] for slug in PUBLISHED_COURT_SLUGS
     )
-    assert per_court == 30_736_841
+    assert per_court == 31_412_416
 
 
 def test_every_target_key_has_a_measured_point_count() -> None:
@@ -126,6 +126,12 @@ def test_default_targets_are_every_collection_and_every_published_court() -> Non
         "hc_judgments_v1/andhra-pradesh",
         "hc_judgments_v1/himachal-pradesh",
         "hc_judgments_v1/calcutta",
+        "hc_judgments_v1/uttarakhand",
+        "hc_judgments_v1/jammu-and-kashmir",
+        "hc_judgments_v1/tripura",
+        "hc_judgments_v1/manipur",
+        "hc_judgments_v1/meghalaya",
+        "hc_judgments_v1/sikkim",
     ]
 
 
@@ -168,9 +174,34 @@ def test_unknown_court_is_refused_naming_the_published_ones() -> None:
         resolve_targets(None, ["atlantis"])
 
 
-def test_a_registered_but_unbuilt_court_is_refused_rather_than_exported_empty() -> None:
+def test_a_registered_but_unbuilt_court_is_refused_rather_than_exported_empty(
+    monkeypatch,
+) -> None:
+    """Naming a court with no published points must refuse, not export empty.
+
+    Until 2026-12-09 this test simply named sikkim, which was registered in
+    `HIGH_COURTS` but not yet built. The build finished that day and all 25
+    courts are published, so no real court is in that state anymore --
+    the test was coupled to the corpus being incomplete, and would otherwise
+    have had to be deleted rather than fixed.
+
+    The refusal still matters, because the state is reachable without an
+    unfinished build: a fork publishing a subset, a bisect to before a
+    court landed, or a court withdrawn for a rebuild. Exporting it empty
+    would write a manifest claiming zero points and pin it as if it were
+    the truth. So the condition is simulated rather than borrowed from
+    whatever the corpus happens to contain.
+    """
+    import openlaw.index.publish as publish_module
+
     assert "sikkim" in HIGH_COURTS
-    with pytest.raises(ValueError, match="sikkim"):
+    monkeypatch.setattr(
+        publish_module,
+        "PUBLISHED_COURT_SLUGS",
+        tuple(slug for slug in PUBLISHED_COURT_SLUGS if slug != "sikkim"),
+    )
+
+    with pytest.raises(ValueError, match="registered but not built yet"):
         resolve_targets(None, ["sikkim"])
 
 
