@@ -44,9 +44,22 @@ export const DOCUMENTS_ENDPOINT = "/api/openlaw/documents";
 export const CONVERSATIONS_ENDPOINT = "/api/openlaw/conversations";
 
 //: A stalled request on a flaky mobile connection must not pin the UI at
-//: "Asking…" forever (Task 6 review, H4) -- 30s is generous for a legal-answer
-//: round trip (retrieval + generation) while still bounding the wait.
+//: "Asking…" forever (Task 6 review, H4). 30s bounds every call EXCEPT the
+//: question itself -- see `ASK_TIMEOUT_MS`.
 const REQUEST_TIMEOUT_MS = 30_000;
+
+//: Asking a question is the only slow call, and it is slow for reasons that
+//: are not a stall: hybrid retrieval over ~32.7M points, then three LLM calls
+//: for an English question and five for Hindi (classify, rewrite, generate,
+//: translate). Observed round trips run 10-13s, and the tail is longer when
+//: graph expansion is on or a document is attached, so 30s aborted answers
+//: that were still being generated. 120s gives generation room while still
+//: bounding the wait.
+//:
+//: `nginx/nginx.conf` must not cut in first: its `proxy_read_timeout` is set
+//: to the same 120s there. Raising one without the other just moves which
+//: layer kills the request.
+const ASK_TIMEOUT_MS = 120_000;
 
 //: Uploads get their own, much longer budget: 10 MiB over a slow mobile
 //: uplink can legitimately take minutes, and aborting a transfer that was
@@ -281,7 +294,7 @@ async function postQuestion(params: AskParams): Promise<Response | null> {
         conversation_id: params.conversationId ?? null,
         document_ids: params.documentIds ?? [],
       }),
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      signal: AbortSignal.timeout(ASK_TIMEOUT_MS),
     });
   } catch {
     return null;
