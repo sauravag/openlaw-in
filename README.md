@@ -3,6 +3,47 @@
 Free, open-source legal aid for India. Every legal claim is backed by a citation
 that resolves to a government source document.
 
+## Set it up with a coding agent
+
+Paste this into Claude Code — or any coding agent with shell access — fill in
+the state you want, and let it work. It reads this README for the exact
+commands rather than guessing, and it asks before downloading anything large.
+
+```text
+Set up OpenLaw.in from https://github.com/sauravag/openlaw-in and get it
+answering legal questions on my machine.
+
+Read the repo's README.md before running anything and follow it, rather than
+guessing from the file layout -- it carries the exact commands and the reasons
+behind them.
+
+What I want:
+- Corpus: statutes + the Supreme Court (the national minimum, ~4.2 GiB),
+  plus the High Court for: <STATE, e.g. Karnataka -- or "every court" for
+  all 25, which is ~111 GiB of download and ~306 GB of disk>.
+- Mode A: no account, no sign-in, no quota. That is the default.
+
+Non-negotiables, each explained in the README:
+- Take the corpus repo id and the pinned revision from corpus.lock.json.
+  Never fetch an unpinned revision or a branch name, and stop if any shard
+  or manifest hash mismatches instead of ingesting it.
+- Do not substitute a different embedding model. A mismatched embedder
+  raises no error and returns confidently ranked wrong law -- measured at
+  15% top-1 accuracy. Use the shipped local voyage-4-nano default.
+- Start Qdrant before fetching the corpus, and never point the fetch at a
+  collection that already holds points.
+- Tell me the download size and disk cost before downloading, and wait for
+  my go-ahead.
+
+Finish by proving it works rather than telling me it should:
+- show me /readyz reporting ok for both postgres and qdrant
+- ask it one real legal question and show me the answer with its citations
+- tell me what the corpus actually cost on disk, and what you had to change
+```
+
+If you would rather do it by hand, start at
+[Step one: choose a corpus](#step-one-choose-a-corpus).
+
 ## What it looks like
 
 Screenshots of the default build — **Mode A: no account, no sign-in, no quota**
