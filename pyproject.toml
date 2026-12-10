@@ -30,6 +30,14 @@ dependencies = [
     # (`openlaw.documents.page_images`). A self-contained wheel that bundles
     # MuPDF, so the image needs no apt-get; pypdf cannot render pages at all.
     "pymupdf>=1.24",
+    # Decodes and downscales an uploaded photograph
+    # (`openlaw.documents.page_images.normalise_photo`). Declared explicitly
+    # although the image already had it: Pillow arrived only as an OPTIONAL
+    # extra of pypdf, transformers and huggingface_hub, and
+    # `openlaw.documents.page_images` imports it at module scope -- so an
+    # upstream dropping that extra would stop the whole documents package
+    # importing, not merely refuse a photo.
+    "pillow>=10.0",
     "python-docx>=1.1",
     "cryptography>=44.0",
     # Required by FastAPI to parse `multipart/form-data` -- the only shape a
