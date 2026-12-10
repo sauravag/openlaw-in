@@ -28,8 +28,11 @@ Bounded on three axes, because a PDF is attacker-controlled input:
 from __future__ import annotations
 
 import base64
+import logging
 
 import pymupdf
+
+logger = logging.getLogger(__name__)
 
 #: Raster resolution. Legible for stamped and typed documents at a fraction
 #: of the token cost of a 300 DPI page -- see the module docstring.
@@ -46,6 +49,32 @@ MAX_OCR_PAGES = 10
 #: page is ~110 KB, so 4 MiB is three orders of headroom and still refuses a
 #: decompression bomb.
 MAX_OCR_IMAGE_BYTES = 4 * 1024 * 1024
+
+#: Pixel ceiling checked BEFORE rendering, which is the only check that can
+#: prevent the allocation rather than measure it afterwards.
+#:
+#: `MAX_OCR_IMAGE_BYTES` alone was not enough: it sizes the finished JPEG, by
+#: which point the pixmap is already in memory. A PDF declares its own page
+#: size, and a 522-byte file declaring the format's maximum 14400x14400pt
+#: MediaBox renders to 22,000x22,000px -- 484 megapixels, ~1.45 GB of RGB --
+#: at `OCR_DPI`. Ten such pages inside one upload well under the 10 MiB limit
+#: would exhaust a 16 GB host and take the API worker with it.
+#:
+#: A real scanned page at `OCR_DPI` is ~1.2 megapixels, so 9 is seven times
+#: the headroom a legal document needs and still refuses the above outright.
+MAX_OCR_PAGE_PIXELS = 9_000_000
+
+
+
+def _rendered_pixels(page: "pymupdf.Page") -> int:
+    """Return how many pixels `page` would occupy at `OCR_DPI`.
+
+    Read from the page's own declared rectangle, so it costs nothing and is
+    known before any allocation happens -- which is the whole point.
+    """
+    rect = page.rect
+    return int(rect.width * OCR_DPI / 72) * int(rect.height * OCR_DPI / 72)
+
 
 
 def render_pdf_pages(data: bytes) -> tuple[bytes, ...]:
@@ -69,7 +98,17 @@ def render_pdf_pages(data: bytes) -> tuple[bytes, ...]:
     with document:
         for index in range(min(document.page_count, MAX_OCR_PAGES)):
             try:
-                pixmap = document[index].get_pixmap(dpi=OCR_DPI)
+                page = document[index]
+                if _rendered_pixels(page) > MAX_OCR_PAGE_PIXELS:
+                    logger.warning(
+                        "skipping an implausibly large page before rendering it. "
+                        "page=%d pixels=%d limit=%d",
+                        index + 1,
+                        _rendered_pixels(page),
+                        MAX_OCR_PAGE_PIXELS,
+                    )
+                    continue
+                pixmap = page.get_pixmap(dpi=OCR_DPI)
                 jpeg = pixmap.tobytes("jpeg", jpg_quality=OCR_JPEG_QUALITY)
             except Exception:  # noqa: BLE001 -- one bad page, not a bad file
                 continue
