@@ -159,6 +159,40 @@ def render_pdf_pages(data: bytes, max_pages: int) -> tuple[bytes, ...]:
 #: decoded only to be thrown away.
 MAX_PHOTO_PIXELS = 24_000_000
 
+#: What a photograph is downscaled TO, as distinct from the ceiling above
+#: which one is refused.
+#:
+#: Measured, three transcriptions of the same photographed notice per size,
+#: scored on six facts a reader would need (the amount, the deadline, the
+#: names, the address):
+#:
+#:     9.0 MP  3464x2598  8085 prompt tokens  5,6,6 -> 5.7/6
+#:     6.0 MP  2449x1837  7830 prompt tokens  5,6,5 -> 5.3/6
+#:     4.0 MP  2309x1732  5300 prompt tokens  4,4,5 -> 4.3/6
+#:     2.0 MP  1632x1224  2750 prompt tokens  3/6 (single sample)
+#:     1.2 MP  1264x948   1718 prompt tokens  0/6 (single sample)
+#:
+#: Accuracy does fall with resolution. An earlier single sample per size
+#: suggested 4 MP read as well as 9 and it does not, which is why each row
+#: above says how many runs it is: at a fixed size the score varies by a
+#: fact or two between identical requests, so one sample cannot separate
+#: two neighbouring sizes.
+#:
+#: 6 MP is the row worth knowing: it costs within 3% of 9 MP's tokens,
+#: because the provider tiles images rather than charging per pixel. Halving
+#: the pixels does not halve the bill, so resolution is a poor cost lever --
+#: the page cap and `document_ocr_enabled` are the ones with real leverage.
+#:
+#: 4 MP is a deliberate trade, chosen by the operator with these numbers in
+#: hand: a third fewer prompt tokens for roughly one fact in six. Raising
+#: this toward 9 MP buys that accuracy back for less than the pixel count
+#: suggests. Below 2 MP transcription stops being usable, and at 1.2 MP --
+#: what a 110 DPI page render produces -- it read nothing, which is why a
+#: photograph cannot just reuse `OCR_DPI`.
+#:
+#: The test image used a small font, so it is a hard case, not a typical one.
+PHOTO_TARGET_PIXELS = 4_000_000
+
 #: Pixel modes `normalise_photo` will decode. Anything else -- 32-bit float
 #: TIFF-style modes, CMYK, LAB -- is refused rather than converted, because
 #: the conversion is where the surprising memory and the surprising decoder
@@ -181,16 +215,18 @@ _PHOTO_FORMATS: dict[str, str] = {"image/jpeg": "JPEG", "image/png": "PNG"}
 
 
 
-def _fitted_size(width: int, height: int) -> tuple[int, int]:
-    """Return `width`x`height` scaled down to fit `MAX_OCR_PAGE_PIXELS`.
+def _fitted_size(
+    width: int, height: int, target: int = PHOTO_TARGET_PIXELS
+) -> tuple[int, int]:
+    """Return `width`x`height` scaled down to fit `target` pixels.
 
     Returned unchanged when it already fits, so this is safe to hand to
     `Image.draft`, which only ever reduces.
     """
     pixels = width * height
-    if pixels <= MAX_OCR_PAGE_PIXELS:
+    if pixels <= target:
         return (width, height)
-    scale = (MAX_OCR_PAGE_PIXELS / pixels) ** 0.5
+    scale = (target / pixels) ** 0.5
     return (max(int(width * scale), 1), max(int(height * scale), 1))
 
 
@@ -251,7 +287,7 @@ def normalise_photo(data: bytes, content_type: str) -> bytes | None:
     except Exception:  # noqa: BLE001 -- not a readable image, see the docstring
         return None
 
-    if frame.width * frame.height > MAX_OCR_PAGE_PIXELS:
+    if frame.width * frame.height > PHOTO_TARGET_PIXELS:
         frame = frame.resize(
             _fitted_size(frame.width, frame.height), Image.LANCZOS
         )

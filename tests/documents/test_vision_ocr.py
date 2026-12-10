@@ -341,17 +341,17 @@ class TestAPhotographIsParsedOnlyAsWhatItClaimsToBe:
         from PIL import Image
 
         from openlaw.documents.page_images import (
-            MAX_OCR_PAGE_PIXELS,
             MAX_PHOTO_PIXELS,
+            PHOTO_TARGET_PIXELS,
             normalise_photo,
         )
 
-        # The declared ceiling must not sit above the bound every output is
-        # normalised to anyway -- pixels between the two are decoded only to
-        # be discarded.
-        assert MAX_PHOTO_PIXELS >= MAX_OCR_PAGE_PIXELS
+        # The ceiling above which a photo is refused must stay above the
+        # size every accepted photo is reduced to; otherwise pixels are
+        # decoded only to be discarded.
+        assert MAX_PHOTO_PIXELS >= PHOTO_TARGET_PIXELS
 
         out = normalise_photo(self._encoded("JPEG", (4032, 3024)), "image/jpeg")
         assert out is not None
         decoded = Image.open(io.BytesIO(out))
-        assert decoded.width * decoded.height <= MAX_OCR_PAGE_PIXELS
+        assert decoded.width * decoded.height <= PHOTO_TARGET_PIXELS
