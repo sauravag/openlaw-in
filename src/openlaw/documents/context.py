@@ -103,6 +103,23 @@ class DocumentContext(BaseModel):
     excerpts: tuple[DocumentExcerpt, ...] = ()
 
     @property
+    def search_text(self) -> str:
+        """Return the selected excerpts' text, for widening a corpus search.
+
+        Used by `openlaw.answers.generate.build_retrieval_context` to let the
+        law the document relies on reach retrieval. A question like "explain
+        this notice" carries no legal vocabulary of its own, so without this
+        the search matched the word "notice" and returned a judgment defining
+        it, while the Transfer of Property Act sections the notice turns on
+        were never retrieved and so could never be cited.
+
+        Plain concatenation, no fences and no ids: this text is a query, never
+        something a model reads, so the prompt-injection fencing that
+        `render_document_context` applies has nothing to protect here.
+        """
+        return "\n\n".join(excerpt.text for excerpt in self.excerpts)
+
+    @property
     def excerpt_ids(self) -> frozenset[str]:
         """The set of excerpt ids a document claim may cite this turn."""
         return frozenset(excerpt.excerpt_id for excerpt in self.excerpts)

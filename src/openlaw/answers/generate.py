@@ -585,6 +585,23 @@ def generate_answer(
     return _answer_with_crisis_first(detection, state, produce)
 
 
+#: Caps how much of an attached document widens the retrieval query. Enough
+#: to carry the statutes and terms of art a notice names, short enough that
+#: the person's own question still dominates the match.
+MAX_DOCUMENT_QUERY_CHARS = 1_500
+
+
+def _search_text(question: str, document_query_text: str) -> str:
+    """Return the text to search with: the question, widened by the document.
+
+    The question comes first and unmodified, so it keeps the most weight in
+    both the sparse match and the embedding.
+    """
+    snippet = document_query_text.strip()[:MAX_DOCUMENT_QUERY_CHARS]
+    return f"{question}\n\n{snippet}" if snippet else question
+
+
+
 def build_retrieval_context(
     question: str,
     settings: Settings,
@@ -593,8 +610,23 @@ def build_retrieval_context(
     expand_fn: ExpandFn | None = None,
     limit: int = 10,
     carried_chunk_ids: tuple[str, ...] = (),
+    document_query_text: str = "",
 ) -> RetrievalContext:
     """Retrieve, and optionally graph-expand, the sources for `question`.
+
+    `document_query_text` widens the SEARCH only, never the prompt. When
+    somebody attaches a document and asks "explain this", the question alone
+    carries almost no legal vocabulary: retrieval matched the word "notice"
+    and returned a Supreme Court passage *defining* the word, while the law
+    the notice actually turns on -- Transfer of Property Act ss. 108 and 111,
+    the Haryana rent legislation it names -- was never retrieved, so the
+    answer could not cite it. The document names those authorities; letting
+    them reach the query is what makes a cited explanation of the person's
+    own paperwork possible at all.
+
+    `_bounded_context` still rewrites the context's `query` back to
+    `question`, so the generator is shown the person's words and this
+    widening never becomes something the model reads.
 
     `search_client` is duck-typed to whatever `openlaw.retrieval.search.search`
     accepts (an `httpx.Client`, or a test fake with a matching `.post`).
@@ -638,9 +670,12 @@ def build_retrieval_context(
     append-only JSONL mechanism rather than adding a new one.
     """
     active_embedder = embedder or build_query_embedder(settings)
-    vector = active_embedder.embed_query(question)
+    search_text = _search_text(question, document_query_text)
+    # Embed the widened text, not the bare question: the dense half is what
+    # finds a statute the notice paraphrases rather than names.
+    vector = active_embedder.embed_query(search_text)
     primary = search(
-        search_client, settings.qdrant_url, text=question, vector=vector, limit=limit
+        search_client, settings.qdrant_url, text=search_text, vector=vector, limit=limit
     )
 
     chunks = primary
@@ -709,6 +744,7 @@ def answer_question(
             embedder,
             expand_fn,
             carried_chunk_ids=carried_chunk_ids(history),
+            document_query_text=document_context.search_text,
         )
         return generate_turn(
             question,
