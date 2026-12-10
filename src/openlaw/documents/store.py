@@ -54,6 +54,7 @@ and commits it immediately. See `AuditFn` below.
 
 from __future__ import annotations
 
+import logging
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -74,11 +75,14 @@ from openlaw.db.models import Document, DocumentAccessLog, DocumentExcerptRow
 from openlaw.documents.context import DocumentExcerpt
 from openlaw.documents.crypto import decrypt, encrypt, load_key, load_keyring
 from openlaw.documents.extract import (
+    ExtractedPage,
+    ExtractionError,
     chunk_pages,
     extract_pages,
     has_synthetic_pages,
     scan_for_crisis,
 )
+from openlaw.documents.vision_ocr import OcrFn
 
 
 def audit(session: Session, document_id: str, owner: Owner, action: str) -> None:
@@ -167,6 +171,50 @@ def _find_owned_document(
     ).scalar_one_or_none()
 
 
+
+#: The one content type OCR can help. A `.docx` or plain text file with no
+#: text genuinely has none; only a PDF can carry its words as pixels.
+logger = logging.getLogger(__name__)
+
+_OCR_CONTENT_TYPE = "application/pdf"
+
+
+def _pages_for(
+    data: bytes,
+    content_type: str,
+    settings: Settings,
+    ocr_fn: OcrFn | None,
+) -> tuple[ExtractedPage, ...]:
+    """Return the document's pages, reading a scan through `ocr_fn` if needed.
+
+    `extract_pages` raises `no_text` for a PDF whose words are pixels rather
+    than text -- a scan, or a photograph of one, which is most legal
+    paperwork an Indian citizen holds. Before `ocr_fn` existed that refusal
+    was the end of the upload. Now it is the point where the pages are shown
+    to the generator instead (`openlaw.documents.vision_ocr`).
+
+    Every other `ExtractionError` propagates untouched: a corrupt file, a
+    wrong type, an oversized one and a too-long one are all still refusals,
+    and OCR would not change any of them. A `no_text` that OCR cannot read
+    either re-raises the original refusal, so the person still gets the
+    message that names their problem rather than a silent empty document.
+    """
+    try:
+        return extract_pages(data, content_type, settings)
+    except ExtractionError as error:
+        if (
+            error.reason != "no_text"
+            or ocr_fn is None
+            or content_type != _OCR_CONTENT_TYPE
+        ):
+            raise
+        logger.info("no text layer; trying OCR. bytes=%d", len(data))
+        pages = ocr_fn(data)
+        if not pages:
+            raise
+        return pages
+
+
 def store_document(
     session: Session,
     owner: Owner,
@@ -176,6 +224,7 @@ def store_document(
     data: bytes,
     settings: Settings,
     audit_fn: AuditFn = audit,
+    ocr_fn: OcrFn | None = None,
 ) -> Document:
     """Extract, encrypt and store one uploaded document, with its excerpts.
 
@@ -202,7 +251,7 @@ def store_document(
             f"conversation {conversation_id!r} is not accessible to this identity"
         )
 
-    pages = extract_pages(data, content_type, settings)
+    pages = _pages_for(data, content_type, settings, ocr_fn)
     crisis_kind = scan_for_crisis(
         pages, synthetic_pagination=has_synthetic_pages(content_type)
     )

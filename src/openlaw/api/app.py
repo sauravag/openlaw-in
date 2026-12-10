@@ -187,11 +187,22 @@ def _register_error_handlers(app: FastAPI) -> None:
 
 
 def create_app(
-    answer_fn: Callable, session_factory: Callable, settings: Settings
+    answer_fn: Callable,
+    session_factory: Callable,
+    settings: Settings,
+    ocr_fn: Callable | None = None,
 ) -> FastAPI:
-    """Build the application with its dependencies wired in."""
+    """Build the application with its dependencies wired in.
+
+    `ocr_fn` reads a PDF whose words are pixels rather than text, by showing
+    its pages to the generator (`openlaw.documents.vision_ocr`). Optional and
+    defaulting to None so that a test app, and any caller that does not want
+    to spend model money on uploads, behaves exactly as before: a scan is
+    refused with `no_text` rather than read.
+    """
     app = FastAPI(title="OpenLaw.in", version="0.1.0")
     app.state.answer_fn = answer_fn
+    app.state.ocr_fn = ocr_fn
     app.state.session_factory = session_factory
     app.state.settings = settings
     app.state.anonymous_used = {}

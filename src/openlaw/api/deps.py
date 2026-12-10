@@ -53,6 +53,7 @@ from sqlalchemy import Engine, text
 from sqlalchemy.orm import Session
 
 from openlaw.answers.anthropic_client import AnthropicAdapter
+from openlaw.documents.vision_ocr import build_ocr_fn
 from openlaw.answers.generate import MAX_CONTEXT_CHARS, MAX_CONTEXT_CHUNKS
 from openlaw.documents import MAX_CARRIED_CHUNKS
 from openlaw.answers.models import LLMAdapter, ModelRegistry
@@ -812,6 +813,10 @@ def production_app() -> FastAPI:
     def session_factory() -> AbstractContextManager[Session]:
         return session_scope(engine)
 
+    registry = ModelRegistry.from_settings(settings)
     return create_app(
-        build_conversation_answer_fn(settings), session_factory, settings
+        build_conversation_answer_fn(settings),
+        session_factory,
+        settings,
+        ocr_fn=build_ocr_fn(build_llm_adapter(settings, registry), registry, settings),
     )

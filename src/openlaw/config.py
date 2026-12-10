@@ -244,6 +244,17 @@ class Settings(BaseSettings):
     # whole feature off (e.g. while `document_encryption_key` is unset) without
     # code changes.
     uploads_enabled: bool = True
+
+    # Whether a PDF with no text layer -- a scan or a photographed document,
+    # which is most legal paperwork an Indian citizen actually holds -- is
+    # read by showing its pages to the generator
+    # (`openlaw.documents.vision_ocr`). On by default: the alternative is
+    # refusing the documents that matter most. It is a separate switch from
+    # `uploads_enabled` because it is the one part of an upload that spends
+    # model money -- one paid image per page, capped by
+    # `openlaw.documents.page_images.MAX_OCR_PAGES` -- so an operator on a
+    # fixed budget can keep uploads while turning this off.
+    document_ocr_enabled: bool = True
     # Base64-encoded 32 random bytes, used to encrypt uploaded document
     # content at rest. Generate with:
     #   python -c "import base64,os;print(base64.b64encode(os.urandom(32)).decode())"

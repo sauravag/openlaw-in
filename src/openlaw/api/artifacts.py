@@ -356,6 +356,7 @@ def _store_and_summarise(
             document = store_document(
                 session, owner, conversation_id, filename, content_type, data,
                 settings, durable_audit(session_factory),
+                ocr_fn=getattr(request.app.state, "ocr_fn", None),
             )
         except ExtractionError as error:
             raise_refusal(EXTRACTION_REFUSAL_KEYS[error.reason], "", None, language)
