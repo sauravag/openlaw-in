@@ -245,3 +245,40 @@ def test_each_page_is_sent_as_its_own_image_with_its_own_page_number(
     assert any(part.get("type") == "image_url" for part in content), (
         "the page must travel as an image part, not as text"
     )
+
+
+def test_the_pages_kept_are_bounded_in_aggregate_not_just_one_by_one(
+    monkeypatch, caplog
+) -> None:
+    """A per-page byte cap says nothing about a hundred pages of them.
+
+    Once the page cap became the operator's `OPENLAW_MAX_DOCUMENT_PAGES`
+    (100 by default), a crafted PDF could hold 100 pages each just inside
+    `MAX_OCR_IMAGE_BYTES` and the list being assembled would reach ~400 MB
+    before anything was sent. Budget enforced with a deliberately tiny
+    ceiling here so the test stays fast; the real one is 64 MiB, about six
+    times what a 100-page scan needs.
+    """
+    import pymupdf
+
+    from openlaw.documents import page_images
+
+    document = pymupdf.open()
+    for _ in range(8):
+        page = document.new_page(width=595, height=842)
+        page.insert_text((40, 60), "Clause 3. The tenant shall pay rent.", fontsize=11)
+    data = document.tobytes()
+
+    whole = page_images.render_pdf_pages(data, 100)
+    assert len(whole) == 8, "all eight fit under the real budget"
+
+    one_page = len(whole[0])
+    monkeypatch.setattr(page_images, "MAX_OCR_TOTAL_BYTES", one_page * 3)
+    with caplog.at_level(logging.WARNING):
+        bounded = page_images.render_pdf_pages(data, 100)
+
+    assert 0 < len(bounded) < 8, "it stops early rather than rendering them all"
+    assert sum(len(image) for image in bounded) <= one_page * 3
+    assert "total byte budget" in " ".join(
+        record.getMessage() for record in caplog.records
+    )

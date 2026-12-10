@@ -20,6 +20,8 @@ Bounded on three axes, because a PDF is attacker-controlled input:
   (`OPENLAW_MAX_DOCUMENT_PAGES`), caps how many pages are rendered. This
   module takes it as an argument rather than reading `Settings` itself, so it
   stays a pure function of its inputs and is trivially testable at any cap.
+* `MAX_OCR_TOTAL_BYTES` bounds every kept page added together, because a
+  per-page limit says nothing about a hundred pages of them.
 * `MAX_OCR_IMAGE_BYTES` discards a page that renders implausibly large
   rather than sending it. A single page cannot legitimately exceed this at
   `OCR_DPI`; one that does is a decompression bomb or a pathological vector
@@ -46,6 +48,17 @@ OCR_JPEG_QUALITY = 75
 #: page is ~110 KB, so 4 MiB is three orders of headroom and still refuses a
 #: decompression bomb.
 MAX_OCR_IMAGE_BYTES = 4 * 1024 * 1024
+
+#: Ceiling on every rendered page of one document ADDED TOGETHER.
+#:
+#: `MAX_OCR_IMAGE_BYTES` bounds one page; it says nothing about a hundred of
+#: them. Since the page cap became the operator's `OPENLAW_MAX_DOCUMENT_PAGES`
+#: (100 by default) a crafted PDF could hold 100 pages each just inside the
+#: per-page limit, so the list being built here could reach ~400 MB before
+#: anything was sent. A real 100-page scan at `OCR_DPI` is about 11 MB, so
+#: 64 MiB is six times what a legitimate document needs and still refuses
+#: that.
+MAX_OCR_TOTAL_BYTES = 64 * 1024 * 1024
 
 #: Pixel ceiling checked BEFORE rendering, which is the only check that can
 #: prevent the allocation rather than measure it afterwards.
@@ -98,6 +111,7 @@ def render_pdf_pages(data: bytes, max_pages: int) -> tuple[bytes, ...]:
         return ()
 
     images: list[bytes] = []
+    total_bytes = 0
     with document:
         for index in range(min(document.page_count, max(max_pages, 0))):
             try:
@@ -115,8 +129,19 @@ def render_pdf_pages(data: bytes, max_pages: int) -> tuple[bytes, ...]:
                 jpeg = pixmap.tobytes("jpeg", jpg_quality=OCR_JPEG_QUALITY)
             except Exception:  # noqa: BLE001 -- one bad page, not a bad file
                 continue
-            if len(jpeg) <= MAX_OCR_IMAGE_BYTES:
-                images.append(jpeg)
+            if len(jpeg) > MAX_OCR_IMAGE_BYTES:
+                continue
+            if total_bytes + len(jpeg) > MAX_OCR_TOTAL_BYTES:
+                logger.warning(
+                    "stopping render at the total byte budget. pages_kept=%d "
+                    "bytes=%d limit=%d",
+                    len(images),
+                    total_bytes,
+                    MAX_OCR_TOTAL_BYTES,
+                )
+                break
+            images.append(jpeg)
+            total_bytes += len(jpeg)
     return tuple(images)
 
 
