@@ -708,3 +708,89 @@ def test_the_live_classifier_fits_inside_its_token_budget(
 
     assert detection.failure is None
     assert detection.crisis is expected
+
+
+class TestImageContentSurvivesToTheWire:
+    """A scanned page reaches the model only if the adapter stops flattening.
+
+    `_flatten_content` kept `{"type": "text"}` parts and dropped everything
+    else, which is correct for a text-only deployment and fatal for a scanned
+    PDF: the image parts vanished and the model was asked to read a page it
+    had never been shown. Added 2026-12-10, when uploads of scanned documents
+    -- most Indian legal paperwork that citizens actually hold -- were being
+    refused outright.
+
+    Text-only content still flattens to a bare string, because that is what
+    every existing call site builds and what the OpenAI surface prefers.
+    """
+
+    @staticmethod
+    def _image_part(data: str = "AAAA") -> dict[str, object]:
+        return {
+            "type": "image_url",
+            "image_url": {"url": f"data:image/jpeg;base64,{data}"},
+        }
+
+    def test_text_only_content_still_flattens_to_a_string(self) -> None:
+        body = build_request(
+            model="m",
+            system="s",
+            messages=[{"role": "user", "content": [{"type": "text", "text": "hi"}]}],
+            output_schema=None,
+            max_tokens=16,
+        )
+
+        assert body["messages"][1]["content"] == "hi"
+
+    def test_an_image_part_is_passed_through_as_a_parts_array(self) -> None:
+        body = build_request(
+            model="m",
+            system="s",
+            messages=[
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": "Read this page."},
+                        self._image_part(),
+                    ],
+                }
+            ],
+            output_schema=None,
+            max_tokens=16,
+        )
+
+        content = body["messages"][1]["content"]
+        assert isinstance(content, list)
+        assert content[0] == {"type": "text", "text": "Read this page."}
+        assert content[1] == self._image_part()
+
+    def test_every_image_part_survives_not_just_the_first(self) -> None:
+        parts = [self._image_part(str(n)) for n in range(4)]
+        body = build_request(
+            model="m",
+            system="s",
+            messages=[{"role": "user", "content": [{"type": "text", "text": "t"}, *parts]}],
+            output_schema=None,
+            max_tokens=16,
+        )
+
+        content = body["messages"][1]["content"]
+        assert [p for p in content if p.get("type") == "image_url"] == parts
+
+    def test_an_unknown_part_type_is_still_dropped(self) -> None:
+        # Fail closed on anything this adapter has no contract for, rather
+        # than forwarding it and letting the provider decide.
+        body = build_request(
+            model="m",
+            system="s",
+            messages=[
+                {
+                    "role": "user",
+                    "content": [{"type": "text", "text": "t"}, {"type": "nonsense"}],
+                }
+            ],
+            output_schema=None,
+            max_tokens=16,
+        )
+
+        assert body["messages"][1]["content"] == "t"

@@ -11,7 +11,7 @@ request this module needs is a single JSON POST.
 Every call site in this codebase builds Anthropic-shaped messages -- content
 is a list of `{"type": "text", "text": ...}` blocks, and the system prompt is
 a separate argument, not a message. Both have to be converted:
-`_flatten_content` turns the blocks into the plain string an
+`_chat_content` turns the blocks into the string an
 OpenAI-compatible endpoint expects, and the system prompt becomes a leading
 `{"role": "system"}` message. Forwarding either one unchanged is the same
 class of mistake that once sent Opus-shaped parameters to Haiku and left
@@ -212,18 +212,60 @@ def _flatten_content(content: Any) -> str:
     )
 
 
+#: Request content part types this adapter forwards. Anything else is dropped
+#: rather than passed on: the provider is never handed a block this codebase
+#: has no contract for.
+_TEXT_PART = "text"
+_IMAGE_PART = "image_url"
+
+
+def _forwardable_parts(content: Any) -> list[dict[str, Any]]:
+    """Return the parts of `content` this adapter will send, in order."""
+    if not isinstance(content, list):
+        return []
+    parts: list[dict[str, Any]] = []
+    for part in content:
+        if not isinstance(part, dict):
+            continue
+        kind = part.get("type")
+        if kind == _TEXT_PART and isinstance(part.get("text"), str):
+            parts.append({"type": _TEXT_PART, "text": part["text"]})
+        elif kind == _IMAGE_PART and isinstance(part.get("image_url"), dict):
+            parts.append({"type": _IMAGE_PART, "image_url": part["image_url"]})
+    return parts
+
+
+def _chat_content(content: Any) -> str | list[dict[str, Any]]:
+    """Return one message's content in the shape the OpenAI surface takes.
+
+    Text-only content collapses to a bare string, which is what every call
+    site in this codebase builds and what the surface itself prefers -- so a
+    text-only deployment sends exactly the bytes it always did. The moment an
+    image is present the typed parts array is required instead, because a
+    string cannot carry one, and dropping it would ask the model to read a
+    page it was never shown (the bug that refused every scanned PDF before
+    2026-12-10).
+    """
+    if isinstance(content, str):
+        return content
+    parts = _forwardable_parts(content)
+    if any(part["type"] == _IMAGE_PART for part in parts):
+        return parts
+    return "".join(part["text"] for part in parts if part["type"] == _TEXT_PART)
+
+
 def _to_chat_messages(
     system: str, messages: list[dict[str, Any]]
-) -> list[dict[str, str]]:
+) -> list[dict[str, Any]]:
     """Return `messages` as OpenAI-compatible chat messages, system first.
 
     Builds a new list; no argument is mutated.
     """
-    converted = [{"role": "system", "content": system}]
+    converted: list[dict[str, Any]] = [{"role": "system", "content": system}]
     converted.extend(
         {
             "role": str(message.get("role") or "user"),
-            "content": _flatten_content(message.get("content")),
+            "content": _chat_content(message.get("content")),
         }
         for message in messages
     )
