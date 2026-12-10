@@ -31,9 +31,11 @@ Bounded on three axes, because a PDF is attacker-controlled input:
 from __future__ import annotations
 
 import base64
+import io
 import logging
 
 import pymupdf
+from PIL import Image
 
 logger = logging.getLogger(__name__)
 
@@ -143,6 +145,61 @@ def render_pdf_pages(data: bytes, max_pages: int) -> tuple[bytes, ...]:
             images.append(jpeg)
             total_bytes += len(jpeg)
     return tuple(images)
+
+
+#: Declared pixel ceiling for an uploaded photograph, read from the image
+#: header before any pixels are decoded -- the same before-allocation
+#: principle as `MAX_OCR_PAGE_PIXELS`. Generous enough for any real camera
+#: (a 50 MP phone sensor fits) and far below Pillow's own bomb guard, so a
+#: crafted header is refused rather than decoded.
+MAX_PHOTO_PIXELS = 50_000_000
+
+
+def normalise_photo(data: bytes) -> bytes | None:
+    """Return an uploaded photograph as a JPEG a model can read, or None.
+
+    Photographs are the other half of how Indian legal paperwork arrives: a
+    notice held up to a phone camera, not a scanner. They need no PDF
+    rendering -- the upload already IS a page image -- but they do need
+    normalising, because a phone photo is bigger than anything this pipeline
+    should send.
+
+    A 12 MP photo (4032x3024) exceeds `MAX_OCR_PAGE_PIXELS`, so photographs
+    are DOWNSCALED where a PDF page over that limit is skipped. The
+    difference is intent: an oversized PDF page is a declared MediaBox and
+    almost certainly hostile, while an oversized photo is simply what every
+    modern phone produces. Skipping those would refuse the documents this
+    feature exists to accept.
+
+    Returns None for anything Pillow cannot open as an image, or whose
+    header declares more than `MAX_PHOTO_PIXELS`, so the caller's existing
+    refusal path handles it.
+    """
+    try:
+        with Image.open(io.BytesIO(data)) as image:
+            pixels = image.width * image.height
+            if pixels > MAX_PHOTO_PIXELS:
+                logger.warning(
+                    "refusing a photograph whose header declares too many "
+                    "pixels. pixels=%d limit=%d",
+                    pixels,
+                    MAX_PHOTO_PIXELS,
+                )
+                return None
+            frame = image.convert("RGB")
+    except Exception:  # noqa: BLE001 -- not a readable image, see the docstring
+        return None
+
+    if frame.width * frame.height > MAX_OCR_PAGE_PIXELS:
+        scale = (MAX_OCR_PAGE_PIXELS / (frame.width * frame.height)) ** 0.5
+        frame = frame.resize(
+            (max(int(frame.width * scale), 1), max(int(frame.height * scale), 1)),
+            Image.LANCZOS,
+        )
+
+    buffer = io.BytesIO()
+    frame.save(buffer, "JPEG", quality=OCR_JPEG_QUALITY)
+    return buffer.getvalue()
 
 
 def as_data_uri(jpeg: bytes) -> str:

@@ -98,7 +98,7 @@ def test_the_configured_cap_is_what_reaches_the_renderer(monkeypatch) -> None:
     ocr = build_ocr_fn(_Adapter(), _registry(), _settings(max_document_pages=42))
     assert ocr is not None
 
-    ocr(b"%PDF-fake")
+    ocr(b"%PDF-fake", "application/pdf")
 
     assert seen == [42]
 
@@ -140,7 +140,7 @@ def test_a_scan_is_read_instead_of_refused(monkeypatch) -> None:
     read_pages = (ExtractedPage(page_number=1, text="Read from the image."),)
 
     pages = _pages_for(
-        b"%PDF-fake", "application/pdf", _settings(), lambda data: read_pages
+        b"%PDF-fake", "application/pdf", _settings(), lambda data, content_type: read_pages
     )
 
     assert [page.text for page in pages] == ["Read from the image."]
@@ -155,7 +155,7 @@ def test_a_refusal_that_is_not_no_text_is_never_sent_to_ocr(monkeypatch) -> None
     monkeypatch.setattr("openlaw.documents.store.extract_pages", corrupt)
     called = False
 
-    def ocr(data: bytes):
+    def ocr(data: bytes, content_type: str):
         nonlocal called
         called = True
         return ()
@@ -172,7 +172,7 @@ def test_only_a_pdf_goes_to_ocr(monkeypatch) -> None:
     monkeypatch.setattr("openlaw.documents.store.extract_pages", _no_text)
     called = False
 
-    def ocr(data: bytes):
+    def ocr(data: bytes, content_type: str):
         nonlocal called
         called = True
         return ()
@@ -190,7 +190,7 @@ def test_an_unreadable_scan_still_gets_the_message_that_names_the_problem(
     monkeypatch.setattr("openlaw.documents.store.extract_pages", _no_text)
 
     with pytest.raises(ExtractionError) as raised:
-        _pages_for(b"x", "application/pdf", _settings(), lambda data: ())
+        _pages_for(b"x", "application/pdf", _settings(), lambda data, content_type: ())
     assert raised.value.reason == "no_text"
 
 
@@ -217,7 +217,7 @@ def test_a_page_the_model_cannot_read_is_skipped_not_fatal(caplog, monkeypatch) 
     assert ocr is not None
 
     with caplog.at_level(logging.WARNING):
-        pages = ocr(b"%PDF-fake")
+        pages = ocr(b"%PDF-fake", "application/pdf")
 
     assert pages == ()
     assert adapter.calls == 2, "every page is attempted, not just the first"
@@ -237,7 +237,7 @@ def test_each_page_is_sent_as_its_own_image_with_its_own_page_number(
     ocr = build_ocr_fn(adapter, _registry(), _settings())
     assert ocr is not None
 
-    pages = ocr(b"%PDF-fake")
+    pages = ocr(b"%PDF-fake", "application/pdf")
 
     assert [page.page_number for page in pages] == [1, 2, 3]
     assert len(adapter.calls) == 3

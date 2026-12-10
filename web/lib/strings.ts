@@ -282,10 +282,10 @@ const EN: UIStrings = {
   documentsHeading: "Your documents",
   documentsIntro:
     "A document you attach is read only to help answer your question. It is stored encrypted, it is not shown to anyone else, and you can delete it here at any time.",
-  attachFileLabel: "Choose a document (PDF, Word or text)",
+  attachFileLabel: "Choose a document (PDF, Word, text, or a photo)",
   attachButton: "Attach document",
   uploadLimitsNote: (maxMegabytes, maxDocuments) =>
-    `Up to ${maxDocuments} documents, each no larger than ${maxMegabytes} MB. PDF, Word (.docx) and plain text only \u2014 photographs and scans cannot be read.`,
+    `Up to ${maxDocuments} documents, each no larger than ${maxMegabytes} MB. PDF, Word (.docx), plain text, or a photo or scan of a document.`,
   uploadFullNote: (maxDocuments) =>
     `You have attached the most documents we can read at once (${maxDocuments}). Delete one to attach another.`,
   anonymousUploadNotice: (hours) =>
@@ -305,7 +305,7 @@ const EN: UIStrings = {
   uploadTooLargeError: (maxMegabytes) =>
     `That file is larger than ${maxMegabytes} MB, so it was not sent. Try a smaller file, or only the pages that matter.`,
   uploadUnsupportedTypeError:
-    "We can only read PDF, Word (.docx) and plain text files. Photographs and scanned images cannot be read.",
+    "We can only read PDF, Word (.docx), plain text, and photos or scans (JPG, PNG).",
   uploadTooManyDocumentsError: (maxDocuments) =>
     `You can attach at most ${maxDocuments} documents to one conversation. Delete one before adding another.`,
   uploadNoFileError: "No file was chosen, so nothing was sent.",
@@ -431,10 +431,10 @@ const HI: UIStrings = {
   documentsHeading: "आपके दस्तावेज़",
   documentsIntro:
     "आप जो दस्तावेज़ जोड़ते हैं, उसे सिर्फ़ आपके सवाल का जवाब देने में मदद के लिए पढ़ा जाता है। वह एन्क्रिप्टेड रूप में रखा जाता है, किसी और को नहीं दिखाया जाता, और आप उसे यहाँ से कभी भी मिटा सकते हैं।",
-  attachFileLabel: "दस्तावेज़ चुनें (PDF, Word या टेक्स्ट)",
+  attachFileLabel: "दस्तावेज़ चुनें (PDF, Word, टेक्स्ट, या फ़ोटो)",
   attachButton: "दस्तावेज़ जोड़ें",
   uploadLimitsNote: (maxMegabytes, maxDocuments) =>
-    `कुल ${maxDocuments} दस्तावेज़ तक, हर एक ${maxMegabytes} MB से बड़ा नहीं। सिर्फ़ PDF, Word (.docx) और सादा टेक्स्ट \u2014 फ़ोटो और स्कैन नहीं पढ़े जा सकते।`,
+    `कुल ${maxDocuments} दस्तावेज़ तक, हर एक ${maxMegabytes} MB से बड़ा नहीं। PDF, Word (.docx), सादा टेक्स्ट, या दस्तावेज़ की फ़ोटो या स्कैन।`,
   uploadFullNote: (maxDocuments) =>
     `आपने एक साथ पढ़े जा सकने वाले सबसे ज़्यादा दस्तावेज़ (${maxDocuments}) जोड़ दिए हैं। नया जोड़ने के लिए एक मिटाएँ।`,
   anonymousUploadNotice: (hours) =>
@@ -454,7 +454,7 @@ const HI: UIStrings = {
   uploadTooLargeError: (maxMegabytes) =>
     `यह फ़ाइल ${maxMegabytes} MB से बड़ी है, इसलिए भेजी नहीं गई। कोई छोटी फ़ाइल आज़माएँ, या सिर्फ़ ज़रूरी पन्ने भेजें।`,
   uploadUnsupportedTypeError:
-    "हम सिर्फ़ PDF, Word (.docx) और सादा टेक्स्ट फ़ाइलें पढ़ सकते हैं। फ़ोटो और स्कैन की गई तस्वीरें नहीं पढ़ी जा सकतीं।",
+    "हम PDF, Word (.docx), सादा टेक्स्ट, और फ़ोटो या स्कैन (JPG, PNG) पढ़ सकते हैं।",
   uploadTooManyDocumentsError: (maxDocuments) =>
     `एक बातचीत में ज़्यादा से ज़्यादा ${maxDocuments} दस्तावेज़ जोड़े जा सकते हैं। नया जोड़ने से पहले एक मिटाएँ।`,
   uploadNoFileError: "कोई फ़ाइल नहीं चुनी गई, इसलिए कुछ नहीं भेजा गया।",

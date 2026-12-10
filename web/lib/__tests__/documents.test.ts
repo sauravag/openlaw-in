@@ -84,8 +84,22 @@ describe('localUploadProblem', () => {
     )
   })
 
-  it('refuses a content type with no text extractor (an image, for instance)', () => {
-    expect(localUploadProblem(file('scan.jpg', 'image/jpeg', 10), 0)).toBe('unsupported_type')
+  it('accepts a photograph, which the server now reads rather than refuses', () => {
+    // Images were refused while there was no OCR, when accepting one would
+    // have meant reading it as empty. The server reads them now, and a
+    // notice photographed on a phone is how most Indian legal paperwork
+    // actually reaches anybody.
+    expect(localUploadProblem(file('scan.jpg', 'image/jpeg', 10), 0)).toBeNull()
+    expect(localUploadProblem(file('notice.png', 'image/png', 10), 0)).toBeNull()
+  })
+
+  it('still refuses an image type the server cannot normalise', () => {
+    expect(localUploadProblem(file('scan.heic', 'image/heic', 10), 0)).toBe(
+      'unsupported_type',
+    )
+    expect(localUploadProblem(file('old.tif', 'image/tiff', 10), 0)).toBe(
+      'unsupported_type',
+    )
   })
 
   it('refuses once the conversation already holds its maximum documents', () => {
@@ -138,6 +152,8 @@ describe('mirrored server limits', () => {
       'application/pdf',
       'text/plain',
       'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      'image/jpeg',
+      'image/png',
     ])
   })
 })

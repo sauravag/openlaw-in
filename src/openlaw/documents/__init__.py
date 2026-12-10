@@ -25,6 +25,15 @@ ALLOWED_CONTENT_TYPES: frozenset[str] = frozenset(
         "application/pdf",
         "text/plain",
         "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        # Added once OCR existed. A photograph of a notice held up to a phone
+        # is how a great deal of Indian legal paperwork actually reaches
+        # anybody, and refusing it refused the people with the least. They
+        # carry no text layer at all, so they are read by
+        # `openlaw.documents.vision_ocr` rather than parsed; see
+        # `openlaw.documents.page_images.normalise_photo` for the pixel and
+        # decompression limits that come with accepting them.
+        "image/jpeg",
+        "image/png",
     }
 )
 # Prefix marking an excerpt id as coming from a user-uploaded document
