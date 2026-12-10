@@ -17,9 +17,14 @@ parser-only with no network reachable from it, and a model call there would
 make that false. `openlaw.documents.store.store_document` owns where pages
 come from, so the fallback is injected there.
 
-**One model call per page.** A ten-page scan is ten paid images, which is
-why `openlaw.documents.page_images.MAX_OCR_PAGES` is the real cost ceiling
-and why `Settings.document_ocr_enabled` exists to switch the spend off. The
+**One model call per page.** A ten-page scan is ten paid images, so the page
+cap is the real cost ceiling -- and it is the operator's own
+`Settings.max_document_pages` (`OPENLAW_MAX_DOCUMENT_PAGES`), the same limit
+that bounds a text document, rather than a second number invented here.
+`Settings.document_ocr_enabled` switches the spend off entirely. Note the
+latency that follows: at roughly two seconds a page, a cap of 100 takes
+~200s, which exceeds `web/lib/api.ts`'s UPLOAD_TIMEOUT_MS of 180s, so an
+operator raising the cap should raise that too. The
 alternative -- every page in one call -- is cheaper but loses the whole
 transcription to one truncation and blurs which page said what, and page
 numbers are what every citation in this system is built on.
@@ -84,7 +89,7 @@ def build_ocr_fn(
         return None
 
     def ocr(data: bytes) -> tuple[ExtractedPage, ...]:
-        images = render_pdf_pages(data)
+        images = render_pdf_pages(data, settings.max_document_pages)
         if not images:
             return ()
 

@@ -17,11 +17,7 @@ import pytest
 from openlaw.answers.models import Completion, ModelRegistry, ModelRole
 from openlaw.config import Settings
 from openlaw.documents.extract import ExtractedPage, ExtractionError
-from openlaw.documents.page_images import (
-    MAX_OCR_PAGES,
-    as_data_uri,
-    render_pdf_pages,
-)
+from openlaw.documents.page_images import as_data_uri, render_pdf_pages
 from openlaw.documents.store import _pages_for
 from openlaw.documents.vision_ocr import OCR_SYSTEM_PROMPT, build_ocr_fn
 
@@ -63,18 +59,48 @@ def _settings(**kwargs: object) -> Settings:
 def test_a_non_pdf_renders_to_nothing_rather_than_raising() -> None:
     # The caller already has a refusal path; a renderer failure is not a
     # different outcome from "no text could be read".
-    assert render_pdf_pages(b"this is not a pdf") == ()
-    assert render_pdf_pages(b"") == ()
+    assert render_pdf_pages(b"this is not a pdf", 10) == ()
+    assert render_pdf_pages(b"", 10) == ()
 
 
 def test_a_data_uri_is_what_an_image_content_part_carries() -> None:
     assert as_data_uri(b"xx").startswith("data:image/jpeg;base64,")
 
 
-def test_the_page_cap_is_the_cost_ceiling() -> None:
-    # Each page is a separate paid image, so this constant is what bounds
-    # what one upload can spend.
-    assert MAX_OCR_PAGES == 10
+def test_the_page_cap_is_the_operators_own_setting() -> None:
+    """The cap must be `OPENLAW_MAX_DOCUMENT_PAGES`, not a second number.
+
+    An earlier version of this module invented its own `MAX_OCR_PAGES = 10`,
+    so a deployment that raised the documented setting was still silently
+    cut at ten pages. Each page is a separate paid image, so the cap is also
+    the cost ceiling -- which is a further reason it belongs to the operator
+    rather than to this file.
+    """
+    import pymupdf
+
+    document = pymupdf.open()
+    for _ in range(6):
+        document.new_page(width=595, height=842)   # A4
+    data = document.tobytes()
+
+    assert len(render_pdf_pages(data, 3)) == 3
+    assert len(render_pdf_pages(data, 6)) == 6
+    assert len(render_pdf_pages(data, 99)) == 6, "never more pages than exist"
+    assert render_pdf_pages(data, 0) == (), "a zero cap renders nothing"
+
+
+def test_the_configured_cap_is_what_reaches_the_renderer(monkeypatch) -> None:
+    seen: list[int] = []
+    monkeypatch.setattr(
+        "openlaw.documents.vision_ocr.render_pdf_pages",
+        lambda data, max_pages: seen.append(max_pages) or (),
+    )
+    ocr = build_ocr_fn(_Adapter(), _registry(), _settings(max_document_pages=42))
+    assert ocr is not None
+
+    ocr(b"%PDF-fake")
+
+    assert seen == [42]
 
 
 # --- the transcription prompt ----------------------------------------------
@@ -183,7 +209,8 @@ def test_with_ocr_switched_off_a_scan_is_refused_exactly_as_before(
 
 def test_a_page_the_model_cannot_read_is_skipped_not_fatal(caplog, monkeypatch) -> None:
     monkeypatch.setattr(
-        "openlaw.documents.vision_ocr.render_pdf_pages", lambda data: (b"a", b"b")
+        "openlaw.documents.vision_ocr.render_pdf_pages",
+        lambda data, max_pages: (b"a", b"b")
     )
     adapter = _FailingAdapter()
     ocr = build_ocr_fn(adapter, _registry(), _settings())
@@ -203,7 +230,8 @@ def test_each_page_is_sent_as_its_own_image_with_its_own_page_number(
     monkeypatch,
 ) -> None:
     monkeypatch.setattr(
-        "openlaw.documents.vision_ocr.render_pdf_pages", lambda data: (b"a", b"b", b"c")
+        "openlaw.documents.vision_ocr.render_pdf_pages",
+        lambda data, max_pages: (b"a", b"b", b"c")
     )
     adapter = _Adapter()
     ocr = build_ocr_fn(adapter, _registry(), _settings())

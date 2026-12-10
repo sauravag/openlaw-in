@@ -252,7 +252,7 @@ class Settings(BaseSettings):
     # refusing the documents that matter most. It is a separate switch from
     # `uploads_enabled` because it is the one part of an upload that spends
     # model money -- one paid image per page, capped by
-    # `openlaw.documents.page_images.MAX_OCR_PAGES` -- so an operator on a
+    # `max_document_pages` below -- so an operator on a
     # fixed budget can keep uploads while turning this off.
     document_ocr_enabled: bool = True
     # Base64-encoded 32 random bytes, used to encrypt uploaded document

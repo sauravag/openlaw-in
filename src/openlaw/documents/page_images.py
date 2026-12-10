@@ -16,9 +16,10 @@ Bounded on three axes, because a PDF is attacker-controlled input:
 * `OCR_DPI` fixes the raster size. A page at 110 DPI is ~900x1275px and
   ~110 KB of JPEG -- measured on a real Adobe Scan page, legible enough for
   a stamp certificate number while costing a fraction of a 300 DPI render.
-* `MAX_OCR_PAGES` caps how many pages are rendered at all. Each page is a
-  separate paid image the model must read, so this is the cost ceiling, and
-  it is far below `Settings.max_document_pages` on purpose.
+* `max_pages`, supplied by the caller from `Settings.max_document_pages`
+  (`OPENLAW_MAX_DOCUMENT_PAGES`), caps how many pages are rendered. This
+  module takes it as an argument rather than reading `Settings` itself, so it
+  stays a pure function of its inputs and is trivially testable at any cap.
 * `MAX_OCR_IMAGE_BYTES` discards a page that renders implausibly large
   rather than sending it. A single page cannot legitimately exceed this at
   `OCR_DPI`; one that does is a decompression bomb or a pathological vector
@@ -40,10 +41,6 @@ OCR_DPI = 110
 
 #: JPEG quality. 75 is visually lossless for text at this resolution.
 OCR_JPEG_QUALITY = 75
-
-#: How many pages of one PDF are ever rendered. The cost ceiling: each page
-#: is a paid image. Deliberately far below `Settings.max_document_pages`.
-MAX_OCR_PAGES = 10
 
 #: A rendered page larger than this is discarded unread. At `OCR_DPI` a real
 #: page is ~110 KB, so 4 MiB is three orders of headroom and still refuses a
@@ -77,8 +74,14 @@ def _rendered_pixels(page: "pymupdf.Page") -> int:
 
 
 
-def render_pdf_pages(data: bytes) -> tuple[bytes, ...]:
-    """Return up to `MAX_OCR_PAGES` pages of `data` as JPEG bytes.
+def render_pdf_pages(data: bytes, max_pages: int) -> tuple[bytes, ...]:
+    """Return up to `max_pages` pages of `data` as JPEG bytes.
+
+    `max_pages` is the operator's own `OPENLAW_MAX_DOCUMENT_PAGES`, so a
+    scanned document is bounded by exactly the limit that already bounds a
+    text one. An earlier version of this module invented its own lower
+    constant, which meant a deployment that had raised the documented
+    setting was silently still cut at ten pages.
 
     Returns an empty tuple when `data` is not a PDF this renderer can open,
     rather than raising: the caller already has a refusal path for an
@@ -96,7 +99,7 @@ def render_pdf_pages(data: bytes) -> tuple[bytes, ...]:
 
     images: list[bytes] = []
     with document:
-        for index in range(min(document.page_count, MAX_OCR_PAGES)):
+        for index in range(min(document.page_count, max(max_pages, 0))):
             try:
                 page = document[index]
                 if _rendered_pixels(page) > MAX_OCR_PAGE_PIXELS:

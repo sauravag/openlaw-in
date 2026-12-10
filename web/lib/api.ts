@@ -56,15 +56,25 @@ const REQUEST_TIMEOUT_MS = 30_000;
 //: that were still being generated. 120s gives generation room while still
 //: bounding the wait.
 //:
-//: `nginx/nginx.conf` must not cut in first: its `proxy_read_timeout` is set
-//: to the same 120s there. Raising one without the other just moves which
-//: layer kills the request.
+//: `nginx/nginx.conf` must not cut in first. It is set to 240s -- the
+//: longest budget any client here uses, which is the upload's -- so the
+//: proxy never decides when a request dies. Raising one without the other
+//: just moves which layer kills it.
 const ASK_TIMEOUT_MS = 120_000;
 
 //: Uploads get their own, much longer budget: 10 MiB over a slow mobile
 //: uplink can legitimately take minutes, and aborting a transfer that was
 //: progressing fine would cost the person their whole document for nothing.
-const UPLOAD_TIMEOUT_MS = 180_000;
+//:
+//: Raised from 180s on 2026-12-10. A scanned PDF is now read by showing each
+//: page to the model (`openlaw.documents.vision_ocr`), at roughly two seconds
+//: a page, and the page cap is the operator's `OPENLAW_MAX_DOCUMENT_PAGES`
+//: (100 by default) -- so a long scan can legitimately need ~200s before the
+//: response exists. At 180s the browser aborted work that was still running.
+//:
+//: `nginx/nginx.conf` is set to the same 240s. Raising only this one would
+//: have changed nothing: the proxy would still have returned 504 first.
+const UPLOAD_TIMEOUT_MS = 240_000;
 
 //: `askQuestion` never has a real HTTP status for a network failure or a
 //: timeout (`fetch` throws before one exists) -- `0` is the conventional
