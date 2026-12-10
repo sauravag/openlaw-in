@@ -70,6 +70,7 @@ from openlaw.db.conversations import (
     find_owned_conversation,
     owner_clause,
     owner_columns,
+    unexpired_clause,
 )
 from openlaw.db.models import Document, DocumentAccessLog, DocumentExcerptRow
 from openlaw.documents.context import DocumentExcerpt
@@ -167,15 +168,19 @@ def _find_owned_document(
     this must be one query, not a load followed by a Python-side check.
     """
     return session.execute(
-        select(Document).where(Document.id == document_id, owner_clause(Document, owner))
+        select(Document).where(
+            Document.id == document_id,
+            owner_clause(Document, owner),
+            unexpired_clause(Document),
+        )
     ).scalar_one_or_none()
 
 
 
-#: The one content type OCR can help. A `.docx` or plain text file with no
-#: text genuinely has none; only a PDF can carry its words as pixels.
 logger = logging.getLogger(__name__)
 
+#: The one content type OCR can help. A `.docx` or plain text file with no
+#: text genuinely has none; only a PDF can carry its words as pixels.
 _OCR_CONTENT_TYPE = "application/pdf"
 
 
