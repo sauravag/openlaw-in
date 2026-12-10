@@ -112,10 +112,10 @@ rendered into the OTHER pass's prompt (see below), so they can neither
 crowd out a statute nor be crowded out by one.
 
 **Generation is two passes when a document is attached** (Plan 6 Task 13,
-ruling A). `_generate_from_context` produces `claims` and has no parameter
-able to carry a document; `openlaw.answers.document_analysis
-.analyse_document` produces `document_claims` and has no parameter able to
-carry a chunk. `generate_turn` runs both and merges them through
+ruling A, half lifted 2026-12-10). `_generate_from_context` produces
+`claims` and, since that lifting, IS shown the fenced document;
+`openlaw.answers.document_analysis.analyse_document` produces
+`document_claims` and still has no parameter able to carry a chunk. `generate_turn` runs both and merges them through
 `openlaw.answers.validate.with_document_answer`, which contributes the
 document addendum and nothing else -- never a `Source`, never
 `is_answerable`. That structure, not the prompt's instructions, is what
@@ -395,13 +395,14 @@ def _generate_from_context(
     of it must still reach the caller regardless of how generation itself
     turns out.
 
-    **This function has no `document_context` parameter, and that absence is
-    the containment for a HIGH security finding** (Plan 6 Task 13, ruling
-    A). It is the only function in the codebase that produces `claims`, and
-    it cannot be handed a document: uploaded text therefore cannot reach the
-    prompt that writes legal assertions, so it cannot steer one under a real,
-    retrieved `chunk_id` -- the route `openlaw.answers.validate`'s "fifth
-    route" paragraph names and cannot itself close. A `document_context`
+    **This function DOES take a `document_context`, and that is a knowing
+    retreat from the containment for a HIGH security finding** (Plan 6 Task
+    13, ruling A, half lifted 2026-12-10). It is the only function that
+    produces `claims`, so uploaded text reaching this prompt can steer one
+    under a real, retrieved `chunk_id` -- the route
+    `openlaw.answers.validate`'s "fifth route" paragraph names and cannot
+    itself close. It still cannot forge a citation: a claim must cite a
+    chunk that was really retrieved. A `document_context`
     parameter was added here by Task 11 and is deliberately removed again;
     document analysis is a separate pass
     (`openlaw.answers.document_analysis.analyse_document`), and the two are

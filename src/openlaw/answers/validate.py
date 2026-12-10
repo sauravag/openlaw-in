@@ -117,10 +117,15 @@ before documents, no attacker controlled any input to the prompt.
 
 Nothing in this module can close it, and it is not patched here. It is
 closed one layer up instead, structurally, by Task 13: **legal claims are
-generated in a pass that never sees document text, and document analysis is
-a second pass able to emit only document claims.**
-`openlaw.answers.generate._generate_from_context` — the only function that
-produces `claims` — has no parameter that can carry a document, and
+generated in a pass whose output can only cite retrieved chunks, and
+document analysis is a second pass able to emit only document claims.**
+
+Since 2026-12-10 `openlaw.answers.generate._generate_from_context` IS shown
+the fenced document (half of ruling A, lifted deliberately), so document
+text can influence a legal claim's WORDING. What this module still
+guarantees is narrower and unchanged: a claim must cite a chunk that was
+really retrieved, so document text cannot become a `Claim`, a `Source` or a
+government URL. `validate_answer` proves retrieval, never entailment, and
 `openlaw.answers.schema.DocumentDraftAnswer` — the only thing the document
 pass can return — has no field that can carry a legal claim. The two halves
 meet exactly once, in `with_document_answer` below, which copies the

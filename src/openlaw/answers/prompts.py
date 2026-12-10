@@ -45,11 +45,17 @@ yet) and grows with conversation length as history accumulates. Only the
 question itself is guaranteed to change every single turn.
 
 **Two prompts, because there are two passes** (Plan 6 Task 13, ruling A).
-`SYSTEM_PROMPT` belongs to the LEGAL pass, which produces `claims` and is
-never shown a document; `DOCUMENT_SYSTEM_PROMPT` belongs to the DOCUMENT
-pass, which produces `document_claims` and is never shown a corpus chunk.
-`build_turn_messages` serves both -- the legal pass passes
-`EMPTY_DOCUMENT_CONTEXT`, the document pass goes through
+`SYSTEM_PROMPT` belongs to the LEGAL pass, which produces `claims`;
+`DOCUMENT_SYSTEM_PROMPT` belongs to the DOCUMENT pass, which produces
+`document_claims` and is never shown a corpus chunk.
+
+Half of ruling A was lifted on 2026-12-10: the legal pass IS now shown the
+fenced document, deliberately, because withholding it made that pass deny
+the document existed. See `openlaw.answers.document_analysis` for what that
+gave up and what it kept. The document pass is still never shown the law.
+
+`build_turn_messages` serves both -- the legal pass now passes its real
+`document_context`, the document pass goes through
 `build_document_turn_messages`, which has no parameter able to carry a
 chunk at all. `SYSTEM_PROMPT`'s rules 7-9 (document fencing, and keeping
 the two claim lists apart) are deliberately retained even though that pass
