@@ -282,3 +282,76 @@ def test_the_pages_kept_are_bounded_in_aggregate_not_just_one_by_one(
     assert "total byte budget" in " ".join(
         record.getMessage() for record in caplog.records
     )
+
+
+class TestAPhotographIsParsedOnlyAsWhatItClaimsToBe:
+    """The bytes must match the declared type, and cost what they declare.
+
+    `extract_pages` has always refused a `.pdf` whose bytes are a ZIP before
+    `pypdf` sees it. Images were the one accepted path without that check:
+    `Image.open` chose from every decoder Pillow was built with, so a file
+    declared `image/jpeg` could be a crafted TIFF or DDS handed to a decoder
+    this feature was never written against.
+    """
+
+    @staticmethod
+    def _encoded(fmt: str, size: tuple[int, int] = (400, 300), mode: str = "RGB") -> bytes:
+        import io
+
+        from PIL import Image
+
+        buffer = io.BytesIO()
+        Image.new(mode, size).save(buffer, fmt)
+        return buffer.getvalue()
+
+    def test_a_real_jpeg_and_png_are_accepted(self) -> None:
+        from openlaw.documents.page_images import normalise_photo
+
+        assert normalise_photo(self._encoded("JPEG"), "image/jpeg") is not None
+        assert normalise_photo(self._encoded("PNG"), "image/png") is not None
+
+    def test_bytes_that_are_not_the_declared_format_are_refused(self) -> None:
+        from openlaw.documents.page_images import normalise_photo
+
+        assert normalise_photo(self._encoded("PNG"), "image/jpeg") is None
+        assert normalise_photo(self._encoded("JPEG"), "image/png") is None
+
+    def test_a_format_outside_the_two_decoders_is_refused(self) -> None:
+        # Mislabelled as JPEG, so only the decoder restriction catches it.
+        from openlaw.documents.page_images import normalise_photo
+
+        assert normalise_photo(self._encoded("TIFF"), "image/jpeg") is None
+        assert normalise_photo(self._encoded("BMP"), "image/png") is None
+
+    def test_an_undeclarable_content_type_is_refused(self) -> None:
+        from openlaw.documents.page_images import normalise_photo
+
+        assert normalise_photo(self._encoded("TIFF"), "image/tiff") is None
+
+    def test_an_unexpected_pixel_mode_is_refused(self) -> None:
+        # CMYK and friends are where the surprising conversions live, and no
+        # phone produces them.
+        from openlaw.documents.page_images import normalise_photo
+
+        assert normalise_photo(self._encoded("JPEG", mode="CMYK"), "image/jpeg") is None
+
+    def test_a_photo_is_normalised_to_the_page_pixel_cap(self) -> None:
+        import io
+
+        from PIL import Image
+
+        from openlaw.documents.page_images import (
+            MAX_OCR_PAGE_PIXELS,
+            MAX_PHOTO_PIXELS,
+            normalise_photo,
+        )
+
+        # The declared ceiling must not sit above the bound every output is
+        # normalised to anyway -- pixels between the two are decoded only to
+        # be discarded.
+        assert MAX_PHOTO_PIXELS >= MAX_OCR_PAGE_PIXELS
+
+        out = normalise_photo(self._encoded("JPEG", (4032, 3024)), "image/jpeg")
+        assert out is not None
+        decoded = Image.open(io.BytesIO(out))
+        assert decoded.width * decoded.height <= MAX_OCR_PAGE_PIXELS

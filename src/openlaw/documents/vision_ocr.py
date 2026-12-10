@@ -96,7 +96,7 @@ def build_ocr_fn(
 
     def ocr(data: bytes, content_type: str) -> tuple[ExtractedPage, ...]:
         if content_type.startswith("image/"):
-            photo = normalise_photo(data)
+            photo = normalise_photo(data, content_type)
             images = (photo,) if photo is not None else ()
         else:
             images = render_pdf_pages(data, settings.max_document_pages)
