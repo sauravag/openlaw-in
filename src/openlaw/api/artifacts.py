@@ -65,6 +65,7 @@ from sqlalchemy.orm import Session
 
 from openlaw.api.refusal import EXTRACTION_REFUSAL_KEYS, raise_refusal
 from openlaw.api.routes import caller_owner, metered_caller
+from openlaw.documents.extract import declared_page_count
 from openlaw.api.schemas import (
     ConversationDocumentCard,
     ConversationTurnCard,
@@ -169,6 +170,29 @@ def upload_quota_cost(page_count: int) -> int:
     the model's context on every later turn of its conversation.
     """
     return max(1, math.ceil(page_count / PAGES_PER_QUOTA_UNIT))
+
+
+def _upfront_cost(data: bytes, content_type: str, settings: Settings) -> int:
+    """Return the units to take BEFORE extraction, which may now cost money.
+
+    The full `upload_quota_cost` wherever the page count can be read from the
+    upload itself, so a scanned document's OCR is paid for before it runs
+    rather than billed once the model calls are already spent.
+
+    One unit in the two cases where charging more would bill for work nobody
+    will do: an upload whose pages cannot be counted ahead of extraction
+    (`.docx`, text, an unparseable PDF -- none of which can reach OCR), and a
+    PDF over `max_document_pages`, which `_require_page_count_within_cap`
+    refuses before extraction reads a page and long before OCR.
+
+    Pricing is unchanged: a one-page notice costs exactly one unit, as it has
+    to for somebody uploading from a borrowed phone with three free
+    questions. Only the moment of charging moves.
+    """
+    declared = declared_page_count(data, content_type)
+    if declared is None or declared > settings.max_document_pages:
+        return 1
+    return upload_quota_cost(declared)
 
 
 def _safe_filename(raw: str | None) -> str:
@@ -334,22 +358,36 @@ def _store_and_summarise(
 ) -> DocumentSummary:
     """Charge the upload, store it, and describe what was stored.
 
-    **Quota is charged in two stages, and that is a deliberate trade-off.**
-    The brief asks both that an upload cost
+    **Quota is charged in two stages, and the first one is now the real
+    one.** The brief asks both that an upload cost
     `max(1, ceil(page_count / PAGES_PER_QUOTA_UNIT))` and that quota be
-    consumed BEFORE extraction -- and the page count does not exist until
-    extraction has run. One unit is therefore taken first, so a caller with
-    nothing left never buys parsing, crisis scanning or AES-GCM; the remaining
-    `cost - 1` units are taken once the real page count is known, and a
-    caller who cannot pay them gets the ordinary help-carrying 429 with
-    nothing stored. The residue of this design is that a refused multi-page
-    upload still spent the one unit its extraction cost, which is the correct
-    way round: the work was really done, and the alternative (charging the
-    worst case upfront) would price a one-page notice at four units for
-    everybody.
+    consumed BEFORE extraction. Originally those could not both hold, because
+    the page count did not exist until extraction had run: one unit was taken
+    first -- enough to stop a caller with nothing left buying parsing, crisis
+    scanning and AES-GCM, all of it local work -- and the rest afterwards.
+
+    OCR made extraction cost money, up to `max_document_pages` model calls,
+    and one unit stopped being enough to front: a caller with a single unit
+    could buy the entire OCR run of a scanned document and be billed for the
+    rest only once it was spent. `_upfront_cost` closes that by reading the
+    page count from the upload itself -- a PDF's page tree, or the one page an
+    image is -- so the pages are priced before anything is paid to read them.
+
+    The second stage remains for the cases where no count could be read
+    ahead of time (`.docx`, plain text, an unparseable PDF: none of which can
+    reach OCR) and for a count that extraction revises upward. An
+    unaffordable remainder still gets the ordinary help-carrying 429 with
+    nothing stored.
+
+    Pricing did not change. A one-page notice costs exactly one unit, as it
+    must for somebody uploading from a borrowed phone with three free
+    questions; charging the worst case upfront would price that person out of
+    the feature. Only the moment of charging moved.
     """
+    upfront = _upfront_cost(data, content_type, settings)
     caller = metered_caller(
-        request, settings, session_factory, authorization, "", None, language, cost=1
+        request, settings, session_factory, authorization, "", None, language,
+        cost=upfront,
     )
     with session_factory() as session:
         try:
@@ -374,7 +412,7 @@ def _store_and_summarise(
             quota_remaining=caller.decision.remaining,
         )
 
-    extra = upload_quota_cost(summary.page_count) - 1
+    extra = upload_quota_cost(summary.page_count) - upfront
     if extra <= 0:
         return summary
     return _charge_remaining_pages(
