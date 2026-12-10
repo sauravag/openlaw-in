@@ -7,7 +7,12 @@ import {
   readConversation,
   uploadDocument,
 } from '../api'
-import { MAX_DOCUMENTS_PER_CONVERSATION, MAX_UPLOAD_BYTES } from '../documents'
+import {
+  MAX_DOCUMENTS_PER_CONVERSATION,
+  MAX_UPLOAD_BYTES,
+  MAX_UPLOAD_MEGABYTES,
+} from '../documents'
+import { getStrings } from '../strings'
 import type { DocumentSummaryData } from '../types'
 
 function jsonResponse(status: number, body: unknown): Response {
@@ -330,6 +335,88 @@ describe('readConversation', () => {
 
     expect((await readConversation({ conversationId: 'c', language: 'en' })).kind).toBe(
       'refused',
+    )
+  })
+})
+
+describe('uploadDocument: a size rejection must say so, whoever rejected it', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  // The API answers an oversized upload with its own JSON refusal, so that
+  // path already read correctly. The reverse proxy does not: nginx enforces
+  // `client_max_body_size` itself and answers with an HTML body, so
+  // `response.json()` throws, the body is null, and the generic
+  // "something went wrong" hid the one thing the person could act on --
+  // observed on 2026-12-10 with a 7.2 MB PDF.
+  it('shows the too-large message for a 413 whose body is not JSON', async () => {
+    const htmlFrom413 = new Response(
+      '<html><head><title>413 Request Entity Too Large</title></head></html>',
+      { status: 413, headers: { 'Content-Type': 'text/html' } },
+    )
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(htmlFrom413))
+
+    const outcome = await uploadDocument({
+      file: pdf(),
+      conversationId: 'conv-1',
+      language: 'en',
+      heldDocumentCount: 0,
+    })
+
+    expect(outcome.kind).toBe('refused')
+    if (outcome.kind !== 'refused') return
+    expect(outcome.status).toBe(413)
+    expect(outcome.data.detail).toBe(
+      getStrings('en').uploadTooLargeError(MAX_UPLOAD_MEGABYTES),
+    )
+  })
+
+  it('keeps the helplines on that refusal, like every other one', async () => {
+    const htmlFrom413 = new Response('<html>413</html>', { status: 413 })
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(htmlFrom413))
+
+    const outcome = await uploadDocument({
+      file: pdf(),
+      conversationId: null,
+      language: 'en',
+      heldDocumentCount: 0,
+    })
+
+    if (outcome.kind !== 'refused') throw new Error('expected a refusal')
+    expect(outcome.data.helplines.length).toBeGreaterThan(0)
+    expect(outcome.data.escalation_footer).toBeTruthy()
+  })
+
+  it('still prefers the server own wording when the 413 carries a refusal body', async () => {
+    // The API names the limit from its own settings; overriding that with the
+    // frontend's copy would make the two disagree about the number.
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse(413, refusalBody)))
+
+    const outcome = await uploadDocument({
+      file: pdf(),
+      conversationId: null,
+      language: 'en',
+      heldDocumentCount: 0,
+    })
+
+    if (outcome.kind !== 'refused') throw new Error('expected a refusal')
+    expect(outcome.data.detail).toBe(refusalBody.detail)
+  })
+
+  it('leaves other statuses on the generic refusal', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('<html>502</html>', { status: 502 })))
+
+    const outcome = await uploadDocument({
+      file: pdf(),
+      conversationId: null,
+      language: 'en',
+      heldDocumentCount: 0,
+    })
+
+    if (outcome.kind !== 'refused') throw new Error('expected a refusal')
+    expect(outcome.data.detail).not.toBe(
+      getStrings('en').uploadTooLargeError(MAX_UPLOAD_MEGABYTES),
     )
   })
 })

@@ -71,6 +71,12 @@ const UPLOAD_TIMEOUT_MS = 180_000;
 //: "no response was ever received" sentinel, distinct from any real status.
 const NO_RESPONSE_STATUS = 0;
 
+//: The one refusal status whose meaning is unambiguous without a body. The API
+//: answers an oversized upload with its own JSON refusal, but the reverse
+//: proxy enforces `client_max_body_size` itself and answers with HTML, so the
+//: body parses to nothing -- see `uploadDocument`.
+const PAYLOAD_TOO_LARGE = 413;
+
 export interface AskParams {
   question: string;
   /** Never omitted: an explicit choice, not left for the server to guess.
@@ -458,6 +464,20 @@ export async function uploadDocument(params: UploadParams): Promise<UploadOutcom
   const body: unknown = await response.json().catch(() => null);
   if (response.ok && isDocumentSummary(body)) {
     return { kind: "document", data: body };
+  }
+  // A 413 with no usable body is the reverse proxy rejecting on size before
+  // the API ever saw the request: nginx enforces `client_max_body_size`
+  // itself and answers with HTML, so `response.json()` throws and the generic
+  // refusal would hide the one thing the person can act on. Observed on
+  // 2026-12-10, when a 7.2 MB PDF produced "something went wrong". A 413 that
+  // DOES carry a refusal body keeps the server's own wording, because the API
+  // names the limit from its own settings and the two must not disagree.
+  if (response.status === PAYLOAD_TOO_LARGE && !isRefusalData(body)) {
+    return {
+      kind: "refused",
+      status: response.status,
+      data: uploadRefusal("too_large", params.language),
+    };
   }
   return { kind: "refused", status: response.status, data: refusalFrom(body, params.language) };
 }
