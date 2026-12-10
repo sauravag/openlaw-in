@@ -222,14 +222,21 @@ def analyse_document(
             except ValueError:
                 draft = None
         if draft is None:
+            # The exception TYPE only, never its message. `_from_json` wraps
+            # pydantic's ValidationError, whose str() quotes the offending
+            # input -- and that input is model output derived from the
+            # person's own document, so logging it would write fragments of
+            # somebody's FIR or medical record into the application log. The
+            # character count and the budget already identify a truncation,
+            # which is the diagnostic that matters.
             logger.warning(
                 "document analysis produced nothing; answering from the law "
                 "alone. reason=malformed_json excerpts=%d chars=%d "
-                "max_tokens=%d error=%s",
+                "max_tokens=%d error_type=%s",
                 len(document_context.excerpts),
                 len(completion.text),
                 MAX_DOCUMENT_ANSWER_TOKENS,
-                error,
+                type(error).__name__,
             )
             return _EMPTY_ANALYSIS
         logger.warning(
