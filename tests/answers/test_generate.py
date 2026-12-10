@@ -1398,7 +1398,11 @@ def test_answer_question_runs_the_document_pass_without_showing_it_the_law(
     assert result.answer.claims[0].chunk_ids == ("fresh1",)
     assert result.answer.document_claims[0].text == "Your lease runs eleven months."
     legal_pass, document_pass = adapter.calls[1], adapter.calls[2]
-    assert "eleven months" not in json.dumps(legal_pass["messages"])
+    # The legal pass IS now shown the document (ruling A lifted 2026-12-10),
+    # so that it stops answering as though no details had been given...
+    assert "eleven months" in json.dumps(legal_pass["messages"])
+    # ...while the half of the separation that still holds is unchanged: the
+    # document pass is never shown the law, so it can never restate it.
     assert "A landlord shall refund the deposit." not in json.dumps(
         document_pass["messages"]
     )

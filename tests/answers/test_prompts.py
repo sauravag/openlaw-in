@@ -207,11 +207,29 @@ def _document_pass_context() -> RetrievalContext:
     return RetrievalContext(query="my landlord kept my deposit")
 
 
-def test_a_prompt_can_never_carry_both_a_chunk_and_an_excerpt() -> None:
-    """LOW-1: ruling A's separation is a property of this builder, not of the
-    two call sites remembering to pass an empty argument."""
-    with pytest.raises(ValueError, match="never both"):
-        build_turn_messages(_context(), _document_context())
+def test_a_prompt_may_now_carry_both_a_chunk_and_an_excerpt() -> None:
+    """Ruling A's separation was lifted deliberately on 2026-12-10.
+
+    This builder used to refuse both non-empty, so that document text could
+    not reach the pass that writes legal claims. Withholding it made the
+    legal answer deny the document existed, and the project owner accepted
+    the tradeoff. What remains is that the document arrives AFTER the
+    corpus excerpts and inside its fence, so it reads as the person's
+    paperwork rather than as another source.
+    """
+    messages = build_turn_messages(_context(), _document_context())
+
+    rendered = [
+        "".join(
+            block["text"] for block in message["content"] if "text" in block
+        )
+        for message in messages
+    ]
+    joined = "\n".join(rendered)
+    assert "UPLOADED_DOCUMENT_EXCERPT" in joined, "the document must be fenced"
+    fenced = next(i for i, text in enumerate(rendered) if "UPLOADED_DOCUMENT_EXCERPT" in text)
+    question = len(rendered) - 1
+    assert fenced < question, "the question stays last, for cache stability"
 
 
 def test_question_is_the_last_message() -> None:

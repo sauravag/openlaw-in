@@ -363,9 +363,25 @@ def _generate_from_context(
     classifier_failures: tuple[ClassifierFailureEvent, ...] = (),
     history: tuple[HistoryTurn, ...] = (),
     state: str | None = None,
+    document_context: DocumentContext = EMPTY_DOCUMENT_CONTEXT,
 ) -> AnswerResult:
     """Generate, validate and package one answer, assuming crisis routing has
     already cleared `question`.
+
+    `document_context` is shown to this pass as CONTEXT, never as a source.
+    It was withheld until 2026-12-10 (ruling A) and the result was an answer
+    that contradicted itself: a court document was attached, the person asked
+    what their response should be, and they were told "you have not shared
+    any details of the case" above a correct summary of that very case.
+
+    Showing it reopens a route the citation validator cannot close -- see
+    `openlaw.answers.document_analysis` -- and that was accepted knowingly by
+    the project owner rather than overlooked. It changes nothing about what
+    may be CITED: `validate_answer` is still called with the retrieval
+    context alone, so every legal claim must still cite a corpus chunk, this
+    draft's `document_claims` are still checked against the EMPTY context and
+    dropped, and document text can never become a `Source`. The document
+    informs the ANSWER; only the corpus can be its AUTHORITY.
 
     Shared by `generate_answer` and `answer_question` so the latter never
     re-runs crisis detection (and therefore never re-asks the classifier) for
@@ -408,7 +424,7 @@ def _generate_from_context(
     completion = adapter.complete(
         model=registry.for_role(ModelRole.GENERATOR),
         system=SYSTEM_PROMPT,
-        messages=build_turn_messages(bounded, EMPTY_DOCUMENT_CONTEXT, history, state),
+        messages=build_turn_messages(bounded, document_context, history, state),
         output_schema=ANSWER_JSON_SCHEMA,
         max_tokens=MAX_ANSWER_TOKENS,
     )
@@ -477,7 +493,8 @@ def generate_turn(
     before the second pass existed.
     """
     result = _generate_from_context(
-        question, context, adapter, registry, footer, classifier_failures, history, state
+        question, context, adapter, registry, footer, classifier_failures, history,
+        state, document_context,
     )
     if not document_context.excerpts:
         return result

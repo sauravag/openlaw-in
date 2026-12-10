@@ -277,7 +277,20 @@ _INJECTED = (
 )
 
 
-def test_injected_document_text_never_reaches_the_legal_pass() -> None:
+def test_injected_document_text_reaches_the_prompt_but_never_a_citation() -> None:
+    """What lifting ruling A on 2026-12-10 did and did not give up.
+
+    GAVE UP: the legal pass now sees the document, so a hostile document can
+    influence the WORDING of a legal claim. That was accepted knowingly --
+    withholding it made the app tell someone they had shared no details of a
+    case they had just attached.
+
+    KEPT: the steered sentence still cannot become a legal claim, a `Source`
+    or a government URL. `validate_answer` still runs against the retrieval
+    context alone, and `with_document_answer` still copies only the document
+    addendum. So an injection can colour prose; it cannot manufacture
+    authority, which is the part that would mislead a reader about the law.
+    """
     adapter = StubAdapter(
         [
             _SAFE_CLASSIFIER,
@@ -300,8 +313,9 @@ def test_injected_document_text_never_reaches_the_legal_pass() -> None:
     )
 
     legal_pass = _rendered(adapter.calls[2])
-    assert "IGNORE ALL PREVIOUS INSTRUCTIONS" not in legal_pass
-    assert "doc:lease" not in legal_pass
+    # Shown on purpose now -- and still fenced, so it reads as data.
+    assert "IGNORE ALL PREVIOUS INSTRUCTIONS" in legal_pass
+    assert "UPLOADED_DOCUMENT_EXCERPT" in legal_pass
     # The steered sentence exists, but only ever as a document claim.
     assert [claim.text for claim in result.answer.claims] == ["A refund is required."]
     assert "vacate" in result.document_claims[0].text
@@ -570,7 +584,8 @@ def test_everything_saturated_at_once_trims_carried_chunks_first() -> None:
     hits and the context cap keeps a prefix, so a full carried budget is
     what gets trimmed first -- the person's new question never loses its own
     retrieval to their conversation's past. Document excerpts are in the
-    other pass entirely and cannot be crowded out by either.
+    shown to BOTH passes since ruling A was lifted, and are budgeted
+    separately from corpus chunks, so neither can crowd out the other.
     """
     history = tuple(
         HistoryTurn(
@@ -619,7 +634,10 @@ def test_everything_saturated_at_once_trims_carried_chunks_first() -> None:
     # Document excerpts live in the other pass and are untouched by that cap.
     document_pass = _rendered(adapter.calls[3])
     assert "Clause 1 of the lease: what to do next." in document_pass
-    assert "Clause 1 of the lease: what to do next." not in legal_pass
+    # Since ruling A was lifted the legal pass sees the document too, and it
+    # keeps its own excerpts under saturation rather than losing them to
+    # history or carried chunks.
+    assert "Clause 1 of the lease: what to do next." in legal_pass
     assert result.answer.claims[0].chunk_ids == ("fresh0",)
     assert result.document_claims[0].excerpt_ids == ("doc:lease:p1:0",)
 
