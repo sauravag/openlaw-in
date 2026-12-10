@@ -45,6 +45,8 @@ person's legal answer must not be lost because the reading of their
 attachment failed.
 """
 
+import logging
+
 from pydantic import BaseModel, ConfigDict
 
 from openlaw.answers.escalation import HallucinationEvent, build_hallucination_events
@@ -61,12 +63,22 @@ from openlaw.answers.validate import (
 from openlaw.documents.context import DocumentContext
 from openlaw.retrieval.context import RetrievalContext
 
+logger = logging.getLogger(__name__)
+
 #: Bounds this pass's own output. Lower than
 #: `openlaw.answers.generate.MAX_ANSWER_TOKENS` because a document addendum
 #: is a handful of short statements about one person's paperwork, never a
 #: full legal answer -- and because this pass runs in addition to, not
 #: instead of, the legal one.
-MAX_DOCUMENT_ANSWER_TOKENS = 1024
+#:
+#: Raised from 1024 to 4096 on 2026-12-10. Every claim must repeat its excerpt id
+#: verbatim to survive validation, and a real id is 45 characters
+#: (`doc:<uuid>:p1:0`), so ten claims spend ~450 characters on ids alone. A
+#: three-page legal notice produced exactly that and the JSON was cut
+#: mid-string at 3,281 characters; `DocumentDraftAnswer.from_json` then
+#: rejected it as malformed and this pass returned nothing. The person saw a
+#: generic refusal with no sign their document had been read at all.
+MAX_DOCUMENT_ANSWER_TOKENS = 4096
 
 #: The corpus context every hallucination event from this pass is logged
 #: against: empty, because this pass is shown no chunk. Recording the legal
@@ -93,6 +105,61 @@ class DocumentAnalysis(BaseModel):
 
 
 _EMPTY_ANALYSIS = DocumentAnalysis()
+
+
+def _salvage_claims(payload: str) -> str | None:
+    """Return a valid draft JSON rebuilt from a truncated `payload`, or None.
+
+    The model is given no cap on how much it may write, by design: capping
+    statements to make a response fit is a crude instrument that costs the
+    person analysis they needed. The cost of that freedom is that a reply can
+    be cut off at the token ceiling mid-object, and `json.loads` then rejects
+    the whole thing -- which is how a complete, accurate ten-claim reading of
+    a legal notice became an empty answer on 2026-12-10.
+
+    A cut-off reply is not worthless: every claim *before* the cut is intact.
+    This scans the `document_claims` array and keeps the objects that closed,
+    discarding only the partial one at the end. Claim order is the model's own
+    order of importance, so what survives is the part it thought mattered
+    most.
+
+    Returns None when nothing whole can be recovered, leaving the caller's
+    existing empty-analysis path to handle it.
+    """
+    start = payload.find("[")
+    if start == -1:
+        return None
+
+    objects: list[str] = []
+    depth = 0
+    in_string = False
+    escaped = False
+    object_start = -1
+    for index in range(start, len(payload)):
+        char = payload[index]
+        if in_string:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                in_string = False
+            continue
+        if char == '"':
+            in_string = True
+        elif char == "{":
+            if depth == 0:
+                object_start = index
+            depth += 1
+        elif char == "}":
+            depth -= 1
+            if depth == 0 and object_start != -1:
+                objects.append(payload[object_start : index + 1])
+                object_start = -1
+
+    if not objects:
+        return None
+    return '{"document_claims": [' + ", ".join(objects) + "]}"
 
 
 def analyse_document(
@@ -122,6 +189,11 @@ def analyse_document(
     if not document_context.excerpts:
         return _EMPTY_ANALYSIS
 
+    # Each exit below loses the document addendum while keeping the legal
+    # answer, which is the right trade -- but all four were silent, and on
+    # 2026-12-10 that cost hours: a truncated response was indistinguishable
+    # from "the document had nothing to say". The excerpt count and reason are
+    # enough to tell those apart; no document text is ever logged.
     completion = adapter.complete(
         model=registry.for_role(ModelRole.GENERATOR),
         system=DOCUMENT_SYSTEM_PROMPT,
@@ -130,12 +202,45 @@ def analyse_document(
         max_tokens=MAX_DOCUMENT_ANSWER_TOKENS,
     )
     if completion.stop_reason == "refusal" or not completion.text.strip():
+        logger.warning(
+            "document analysis produced nothing; answering from the law alone. "
+            "reason=%s excerpts=%d stop_reason=%s",
+            "refusal" if completion.stop_reason == "refusal" else "empty_completion",
+            len(document_context.excerpts),
+            completion.stop_reason,
+        )
         return _EMPTY_ANALYSIS
 
     try:
         draft = DocumentDraftAnswer.from_json(completion.text)
-    except ValueError:
-        return _EMPTY_ANALYSIS
+    except ValueError as error:
+        salvaged = _salvage_claims(completion.text)
+        draft = None
+        if salvaged is not None:
+            try:
+                draft = DocumentDraftAnswer.from_json(salvaged)
+            except ValueError:
+                draft = None
+        if draft is None:
+            logger.warning(
+                "document analysis produced nothing; answering from the law "
+                "alone. reason=malformed_json excerpts=%d chars=%d "
+                "max_tokens=%d error=%s",
+                len(document_context.excerpts),
+                len(completion.text),
+                MAX_DOCUMENT_ANSWER_TOKENS,
+                error,
+            )
+            return _EMPTY_ANALYSIS
+        logger.warning(
+            "document analysis was cut off; kept the complete claims. "
+            "reason=salvaged_truncated_json excerpts=%d chars=%d "
+            "max_tokens=%d kept=%d",
+            len(document_context.excerpts),
+            len(completion.text),
+            MAX_DOCUMENT_ANSWER_TOKENS,
+            len(draft.document_claims),
+        )
 
     return DocumentAnalysis(
         answer=validate_document_answer(draft, document_context),
