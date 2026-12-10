@@ -153,18 +153,36 @@ def test_returns_counts_and_honest_scope_when_no_service_key(tmp_path: Path) -> 
     assert body["note_hi"] != body["note_en"]
 
 
-def test_second_call_succeeds_with_zeros(tmp_path: Path) -> None:
+def test_the_token_stops_working_after_the_account_is_deleted(
+    tmp_path: Path,
+) -> None:
+    """A second call is now refused, not answered with zeros.
+
+    This endpoint used to return 200 and zero counts on a repeat, because
+    `delete_account` matches nothing the second time. That is still true of
+    the function, and `tests/accounts/test_deletion_is_final.py` proves it.
+    What changed is authentication: closing finding 3.5 means a tombstoned
+    subject can no longer be turned into a `users` row, and `upsert_user`
+    runs on every authenticated request -- so the access token that erased
+    the account stops identifying a valid one.
+
+    The token is not rejected outright: `_owner_for` logs the AuthError and
+    falls back to the ANONYMOUS identity, which is the gentler and more
+    accurate outcome -- the person is effectively signed out rather than
+    shown an error, and an anonymous caller has no account to delete, so
+    this endpoint answers 409. A Supabase token stays valid for up to an
+    hour after erasure, and until this change it could still act on the
+    account it had just erased.
+    """
     client, settings = _client(tmp_path)
     _seed(settings, "user-1", "one@example.com")
     headers = bearer("user-1", "one@example.com")
-    client.delete("/account", headers=headers)
+    assert client.delete("/account", headers=headers).status_code == 200
 
     response = client.delete("/account", headers=headers)
 
-    assert response.status_code == 200
-    body = response.json()
-    assert (body["conversations_deleted"], body["documents_deleted"]) == (0, 0)
-    assert (body["messages_deleted"], body["audit_rows_retained"]) == (0, 0)
+    assert response.status_code == 409, "no signed-in account to delete"
+    assert _rows(settings)["users"] == 0, "and the account stays erased"
 
 
 def test_identity_is_removed_after_the_local_commit_and_reported(tmp_path: Path) -> None:

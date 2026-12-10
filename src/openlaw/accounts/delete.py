@@ -37,6 +37,7 @@ from sqlalchemy.orm import Session
 
 from openlaw.db.conversations import Owner, owner_clause
 from openlaw.db.models import (
+    DeletedAccount,
     Conversation,
     Document,
     DocumentAccessLog,
@@ -147,6 +148,10 @@ def delete_account(
         messages_deleted += messages
     session.execute(delete(QuotaUsage).where(QuotaUsage.user_id == user_id))
     session.execute(delete(User).where(User.id == user_id))
+    # Tombstone the subject so a token that is still valid cannot recreate
+    # the account it was just told was erased (finding 3.5). Merged rather
+    # than added, so a repeat deletion stays idempotent as promised above.
+    session.merge(DeletedAccount(user_id=user_id))
     session.flush()
 
     return DeletionResult(

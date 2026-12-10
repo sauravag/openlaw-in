@@ -101,6 +101,34 @@ class QuotaUsage(Base):
     questions_used: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
 
 
+class DeletedAccount(Base):
+    """A subject id that erased its account, so a live token cannot revive it.
+
+    `openlaw.accounts.delete.delete_account` removes the `users` row, but a
+    Supabase access token stays valid until it expires -- up to an hour.
+    `openlaw.api.auth.upsert_user` creates a row when it finds none, so the
+    very next request with that same token silently recreated the account
+    after the person had been told it was erased (test-suite review
+    2026-12-05, finding 3.5; reproduced 2026-12-10).
+
+    Holds the OPAQUE subject id and a timestamp, deliberately nothing else.
+    No email, no name: the point of the row is to make an erasure final, and
+    retaining personal data to prove data was erased would defeat it. The id
+    is a Supabase UUID that identifies nobody on its own.
+
+    It only has to outlive a token, not forever --
+    `scripts/purge_retention.py` is the natural place to drop rows older
+    than any possible token lifetime, and that is not done yet.
+    """
+
+    __tablename__ = "deleted_accounts"
+
+    user_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    deleted_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_now, nullable=False
+    )
+
+
 class Conversation(Base):
     """A thread of questions and answers.
 
