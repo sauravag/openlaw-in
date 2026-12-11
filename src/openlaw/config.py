@@ -41,6 +41,28 @@ class Settings(BaseSettings):
     # Query embedding (Plan 3 T1): local voyage-4-nano is the default, per the
     # measured decision in docs/superpowers/sdd/.../task-1-brief.md -- the Voyage
     # API stays available as a configurable alternative.
+    # --- MCP server (`openlaw.mcp`) -----------------------------------
+    # Exposes retrieval over Streamable HTTP so an external legal workspace
+    # can search Indian law and read whole judgments. It runs as its own
+    # container and shares nothing with the question-answering app but this
+    # settings object and the Qdrant corpus.
+    #
+    # Unset means no authentication, which is only defensible on a private
+    # Docker network. Set it and `/mcp` fails closed with 401.
+    mcp_auth_token: str | None = None
+    mcp_host: str = "0.0.0.0"
+    mcp_port: int = 8001
+    # Mirrors the retrieval defaults: how many statute chunks the pool keeps
+    # before judgments compete for the rest, and how many hits a search
+    # returns.
+    mcp_statute_floor: int = 8
+    mcp_default_limit: int = 16
+    # Deliberately below the consuming workspace's own 1,000,000-character
+    # ceiling for a source document. A judgment assembled above the
+    # consumer's limit is rejected whole, so the margin is the difference
+    # between a long judgment being readable and being unusable.
+    mcp_max_document_chars: int = 950_000
+
     query_embedder_backend: str = "local_nano"
     # Task 5 review, M2: a bare `OPENLAW_NANO_MODEL_DIR=` (present, empty --
     # exactly what a naive .env.example entry with no value looks like) does

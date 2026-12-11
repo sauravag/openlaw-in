@@ -45,6 +45,16 @@ dependencies = [
     # raises at import time, not request time, without it, so a deployment
     # missing it cannot start rather than failing on a citizen's first upload.
     "python-multipart>=0.0.18",
+    # Official Python MCP SDK, for the Streamable HTTP server in
+    # `openlaw.mcp` that exposes Indian-law retrieval to an external legal
+    # workspace. Server-side only -- nothing in the request path imports it.
+    #
+    # Pinned to 2.x deliberately. The design this was built from specified
+    # `mcp>=1.9`, but that range installs 2.x, where `FastMCP` was renamed to
+    # `MCPServer` and the server API changed -- so v1 code written against
+    # `>=1.9` fails at import on a fresh install. `openlaw.mcp.server` targets
+    # the 2.x API; the upper bound keeps a future 3.x from doing this again.
+    "mcp>=2.3,<3",
 ]
 
 [project.optional-dependencies]
