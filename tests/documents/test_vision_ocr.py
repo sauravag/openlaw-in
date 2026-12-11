@@ -18,8 +18,41 @@ from openlaw.answers.models import Completion, ModelRegistry, ModelRole
 from openlaw.config import Settings
 from openlaw.documents.extract import ExtractedPage, ExtractionError
 from openlaw.documents.page_images import as_data_uri, render_pdf_pages
-from openlaw.documents.store import _pages_for
+from openlaw.documents.store import _pages_for  # noqa: F401
 from openlaw.documents.vision_ocr import OCR_SYSTEM_PROMPT, build_ocr_fn
+
+
+def _fake_ocr(read=None, render=None):
+    """Build a `VisionOcr` for a test that only cares about one of its steps.
+
+    Rendering and reading are separate so the OCR budget can be reserved
+    between them (`openlaw.db.ocr_budget`); a test that is about the
+    fallback does not care how many images came back, only that reading
+    happened.
+    """
+    from openlaw.documents.vision_ocr import VisionOcr
+
+    return VisionOcr(
+        render=render or (lambda data, content_type: (b"page",)),
+        read=read or (lambda images: ()),
+    )
+
+
+def _pages_via_ocr(data, content_type, settings, ocr):
+    """Call `_pages_for` with an anonymous owner and an always-yes budget.
+
+    These tests are about the OCR fallback, not the page budget, so the
+    reservation always succeeds. `tests/db/test_ocr_budget.py` owns the
+    budget's behaviour.
+    """
+    from openlaw.db.conversations import Owner
+    from openlaw.documents.store import _pages_for
+
+    return _pages_for(
+        Owner(user_id=None, anon_token="t"), data, content_type, settings, ocr,
+        reserve_ocr=lambda owner, pages: True,
+    )
+
 
 
 class _Adapter:
@@ -98,7 +131,7 @@ def test_the_configured_cap_is_what_reaches_the_renderer(monkeypatch) -> None:
     ocr = build_ocr_fn(_Adapter(), _registry(), _settings(max_document_pages=42))
     assert ocr is not None
 
-    ocr(b"%PDF-fake", "application/pdf")
+    ocr.render(b"%PDF-fake", "application/pdf")
 
     assert seen == [42]
 
@@ -139,8 +172,9 @@ def test_a_scan_is_read_instead_of_refused(monkeypatch) -> None:
     monkeypatch.setattr("openlaw.documents.store.extract_pages", _no_text)
     read_pages = (ExtractedPage(page_number=1, text="Read from the image."),)
 
-    pages = _pages_for(
-        b"%PDF-fake", "application/pdf", _settings(), lambda data, content_type: read_pages
+    pages = _pages_via_ocr(
+        b"%PDF-fake", "application/pdf", _settings(),
+        _fake_ocr(read=lambda images: read_pages),
     )
 
     assert [page.text for page in pages] == ["Read from the image."]
@@ -155,13 +189,13 @@ def test_a_refusal_that_is_not_no_text_is_never_sent_to_ocr(monkeypatch) -> None
     monkeypatch.setattr("openlaw.documents.store.extract_pages", corrupt)
     called = False
 
-    def ocr(data: bytes, content_type: str):
+    def ocr(images):
         nonlocal called
         called = True
         return ()
 
     with pytest.raises(ExtractionError) as raised:
-        _pages_for(b"x", "application/pdf", _settings(), ocr)
+        _pages_via_ocr(b"x", "application/pdf", _settings(), _fake_ocr(read=ocr))
     assert raised.value.reason == "corrupt"
     assert called is False
 
@@ -172,13 +206,13 @@ def test_only_a_pdf_goes_to_ocr(monkeypatch) -> None:
     monkeypatch.setattr("openlaw.documents.store.extract_pages", _no_text)
     called = False
 
-    def ocr(data: bytes, content_type: str):
+    def ocr(images):
         nonlocal called
         called = True
         return ()
 
     with pytest.raises(ExtractionError):
-        _pages_for(b"x", "text/plain", _settings(), ocr)
+        _pages_via_ocr(b"x", "text/plain", _settings(), _fake_ocr(read=ocr))
     assert called is False
 
 
@@ -190,7 +224,7 @@ def test_an_unreadable_scan_still_gets_the_message_that_names_the_problem(
     monkeypatch.setattr("openlaw.documents.store.extract_pages", _no_text)
 
     with pytest.raises(ExtractionError) as raised:
-        _pages_for(b"x", "application/pdf", _settings(), lambda data, content_type: ())
+        _pages_via_ocr(b"x", "application/pdf", _settings(), _fake_ocr(read=lambda images: ()))
     assert raised.value.reason == "no_text"
 
 
@@ -200,7 +234,7 @@ def test_with_ocr_switched_off_a_scan_is_refused_exactly_as_before(
     monkeypatch.setattr("openlaw.documents.store.extract_pages", _no_text)
 
     with pytest.raises(ExtractionError) as raised:
-        _pages_for(b"x", "application/pdf", _settings(), None)
+        _pages_via_ocr(b"x", "application/pdf", _settings(), None)
     assert raised.value.reason == "no_text"
 
 
@@ -217,7 +251,7 @@ def test_a_page_the_model_cannot_read_is_skipped_not_fatal(caplog, monkeypatch) 
     assert ocr is not None
 
     with caplog.at_level(logging.WARNING):
-        pages = ocr(b"%PDF-fake", "application/pdf")
+        pages = ocr.read(ocr.render(b"%PDF-fake", "application/pdf"))
 
     assert pages == ()
     assert adapter.calls == 2, "every page is attempted, not just the first"
@@ -237,7 +271,7 @@ def test_each_page_is_sent_as_its_own_image_with_its_own_page_number(
     ocr = build_ocr_fn(adapter, _registry(), _settings())
     assert ocr is not None
 
-    pages = ocr(b"%PDF-fake", "application/pdf")
+    pages = ocr.read(ocr.render(b"%PDF-fake", "application/pdf"))
 
     assert [page.page_number for page in pages] == [1, 2, 3]
     assert len(adapter.calls) == 3

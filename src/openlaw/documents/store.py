@@ -56,9 +56,10 @@ from __future__ import annotations
 
 import logging
 import uuid
+from typing import TYPE_CHECKING
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -83,7 +84,10 @@ from openlaw.documents.extract import (
     has_synthetic_pages,
     scan_for_crisis,
 )
-from openlaw.documents.vision_ocr import OcrFn
+from openlaw.documents.vision_ocr import VisionOcr
+
+if TYPE_CHECKING:  # pragma: no cover
+    from openlaw.api.turns import ReserveOcrFn
 
 
 def audit(session: Session, document_id: str, owner: Owner, action: str) -> None:
@@ -185,19 +189,41 @@ logger = logging.getLogger(__name__)
 _OCR_CONTENT_TYPES = frozenset({"application/pdf", "image/jpeg", "image/png"})
 
 
+
 def _pages_for(
+    owner: Owner,
     data: bytes,
     content_type: str,
     settings: Settings,
-    ocr_fn: OcrFn | None,
+    ocr: VisionOcr | None,
+    reserve_ocr: "ReserveOcrFn | None",
 ) -> tuple[ExtractedPage, ...]:
-    """Return the document's pages, reading a scan through `ocr_fn` if needed.
+    """Return the document's pages, reading a scan through `ocr` if needed.
 
     `extract_pages` raises `no_text` for a PDF whose words are pixels rather
     than text -- a scan, or a photograph of one, which is most legal
-    paperwork an Indian citizen holds. Before `ocr_fn` existed that refusal
-    was the end of the upload. Now it is the point where the pages are shown
-    to the generator instead (`openlaw.documents.vision_ocr`).
+    paperwork an Indian citizen holds. Before OCR existed that refusal was
+    the end of the upload. Now it is the point where the pages are shown to
+    the generator instead (`openlaw.documents.vision_ocr`).
+
+    **Rendered, then reserved, then read.** Rendering is local and costs
+    nothing, so it happens first and its page count is what gets charged
+    against `openlaw.db.ocr_budget`; only then are the pages read, one paid
+    model call each. Doing it in this order is why `VisionOcr` has two steps
+    instead of one: a single function would have produced the page count
+    only after the calls it was supposed to authorise.
+
+    `reserve_ocr` is a callable rather than a write on `session` on purpose,
+    and for `durable_audit`'s reason. Reserving on the request's own
+    transaction means the reservation is discarded whenever the upload is --
+    and the upload most likely to be rolled back is a scan the model could
+    not read, which is to say the one that already cost money. See
+    `openlaw.api.turns.durable_ocr_reserve`. None disables the budget, for a
+    caller that has not wired one.
+
+    A document the budgets cannot cover is refused whole, not read in part.
+    Half a legal document, summarised confidently, is worse than one not
+    read at all.
 
     Every other `ExtractionError` propagates untouched: a corrupt file, a
     wrong type, an oversized one and a too-long one are all still refusals,
@@ -210,12 +236,21 @@ def _pages_for(
     except ExtractionError as error:
         if (
             error.reason != "no_text"
-            or ocr_fn is None
+            or ocr is None
             or content_type not in _OCR_CONTENT_TYPES
         ):
             raise
         logger.info("no text layer; trying OCR. bytes=%d", len(data))
-        pages = ocr_fn(data, content_type)
+        images = ocr.render(data, content_type)
+        if not images:
+            raise
+        if reserve_ocr is not None and not reserve_ocr(owner, len(images)):
+            raise ExtractionError(
+                "ocr_budget_exhausted",
+                "We have read as many scanned pages as we can today. Please "
+                "try again tomorrow, or send a file with selectable text.",
+            )
+        pages = ocr.read(images)
         if not pages:
             raise
         return pages
@@ -230,7 +265,8 @@ def store_document(
     data: bytes,
     settings: Settings,
     audit_fn: AuditFn = audit,
-    ocr_fn: OcrFn | None = None,
+    ocr_fn: VisionOcr | None = None,
+    reserve_ocr: "ReserveOcrFn | None" = None,
 ) -> Document:
     """Extract, encrypt and store one uploaded document, with its excerpts.
 
@@ -257,7 +293,9 @@ def store_document(
             f"conversation {conversation_id!r} is not accessible to this identity"
         )
 
-    pages = _pages_for(data, content_type, settings, ocr_fn)
+    pages = _pages_for(
+        owner, data, content_type, settings, ocr_fn, reserve_ocr
+    )
     crisis_kind = scan_for_crisis(
         pages, synthetic_pagination=has_synthetic_pages(content_type)
     )
