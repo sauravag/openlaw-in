@@ -273,3 +273,30 @@ class TestAReservationOutlivesTheUploadThatPaidForIt:
 
         with session_factory() as fresh:
             assert _used(fresh, GLOBAL_SCOPE) == 0, "a refusal charges nothing"
+
+
+class TestTheLogsDoNotCarryAnIdentity:
+    """A budget refusal must not write who was refused into the logs.
+
+    `scope` is an identity: `anon:<token>` is the cookie that ties a person
+    to the documents they uploaded. Logging it would let anyone reading the
+    logs correlate uploads to one person, which is the same reason
+    `openlaw.answers.document_analysis` logs an error's type rather than the
+    error itself.
+    """
+
+    def test_a_refusal_logs_the_kind_and_never_the_token(
+        self, session: Session, caplog
+    ) -> None:
+        import logging
+
+        token = "s3cr3t-anon-cookie-value"
+        reserve_ocr_pages(session, {f"anon:{token}": (5, TODAY)}, 1)
+
+        with caplog.at_level(logging.WARNING):
+            assert reserve_ocr_pages(session, {f"anon:{token}": (5, TODAY)}, 99) is False
+
+        logged = " ".join(record.getMessage() for record in caplog.records)
+        assert "ocr budget exhausted" in logged, "the refusal is still recorded"
+        assert token not in logged, "the identity must not reach the logs"
+        assert "scope_kind=anon" in logged, "but its kind is useful and safe"

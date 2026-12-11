@@ -63,6 +63,21 @@ def owner_scope(user_id: str | None, anon_token: str | None) -> str:
     return f"anon:{anon_token}"
 
 
+def _scope_kind(scope: str) -> str:
+    """Return a scope's KIND, which is all a log line may say about it.
+
+    `scope` carries an identity: `anon:<token>` is the cookie that ties a
+    person to the documents they uploaded, and logging it would let anybody
+    reading the logs correlate uploads to one person -- the same rule
+    `openlaw.answers.document_analysis` follows when it logs an error's type
+    instead of the error, because the value carried document text.
+
+    The kind is what a log reader actually needs: whether the deployment's
+    own ceiling was hit, or one caller's.
+    """
+    return scope.split(":", 1)[0]
+
+
 def _ensure_row(session: Session, scope: str, period: date) -> None:
     """Create `scope`'s row for `period` if it is missing.
 
@@ -159,8 +174,8 @@ def reserve_ocr_pages(
             if not _charge(session, scope, period, pages, limit):
                 session.rollback()
                 logger.warning(
-                    "ocr budget exhausted. scope=%s pages=%d limit=%d",
-                    scope,
+                    "ocr budget exhausted. scope_kind=%s pages=%d limit=%d",
+                    _scope_kind(scope),
                     pages,
                     limit,
                 )
