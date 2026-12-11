@@ -194,7 +194,8 @@ export interface DocumentSummaryData {
   conversation_id: string
   expires_at: string | null
   retention_notice: string
-  quota_remaining: number
+  /* No `quota_remaining`: uploading costs no quota, so the balance cannot
+   * change here and `AskResponse` stays its single source. */
 }
 
 /**

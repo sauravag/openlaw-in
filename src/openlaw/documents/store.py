@@ -70,6 +70,7 @@ from openlaw.db.conversations import (
     find_owned_conversation,
     owner_clause,
     owner_columns,
+    unexpired_clause,
 )
 from openlaw.db.models import Document, DocumentAccessLog, DocumentExcerptRow
 from openlaw.documents.context import DocumentExcerpt
@@ -167,16 +168,21 @@ def _find_owned_document(
     this must be one query, not a load followed by a Python-side check.
     """
     return session.execute(
-        select(Document).where(Document.id == document_id, owner_clause(Document, owner))
+        select(Document).where(
+            Document.id == document_id,
+            owner_clause(Document, owner),
+            unexpired_clause(Document),
+        )
     ).scalar_one_or_none()
 
 
 
-#: The one content type OCR can help. A `.docx` or plain text file with no
-#: text genuinely has none; only a PDF can carry its words as pixels.
 logger = logging.getLogger(__name__)
 
-_OCR_CONTENT_TYPE = "application/pdf"
+#: The content types OCR can help. A `.docx` or plain text file with no text
+#: genuinely has none; a PDF can carry its words as pixels, and a photograph
+#: is nothing but pixels.
+_OCR_CONTENT_TYPES = frozenset({"application/pdf", "image/jpeg", "image/png"})
 
 
 def _pages_for(
@@ -205,11 +211,11 @@ def _pages_for(
         if (
             error.reason != "no_text"
             or ocr_fn is None
-            or content_type != _OCR_CONTENT_TYPE
+            or content_type not in _OCR_CONTENT_TYPES
         ):
             raise
         logger.info("no text layer; trying OCR. bytes=%d", len(data))
-        pages = ocr_fn(data)
+        pages = ocr_fn(data, content_type)
         if not pages:
             raise
         return pages

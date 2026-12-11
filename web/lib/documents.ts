@@ -48,17 +48,21 @@ export const MAX_DOCUMENTS_PER_CONVERSATION = AUTH_ENABLED
 export const ANONYMOUS_UPLOAD_TTL_HOURS = 24
 
 /** Mirrors `openlaw.documents.ALLOWED_CONTENT_TYPES`, in declaration order.
- * No image type: there is no OCR, so a photograph of a notice is refused
- * rather than silently accepted and read as empty. */
+ * Images are included since the backend reads a scan or photograph by
+ * showing its pages to the model: a notice photographed on a phone is how a
+ * great deal of Indian legal paperwork actually reaches anybody. */
 export const ALLOWED_UPLOAD_TYPES = [
   'application/pdf',
   'text/plain',
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'image/jpeg',
+  'image/png',
 ] as const
 
 /** `accept` attribute for the file input -- extensions, because Android
- * file pickers honour those far more reliably than MIME types. */
-export const ALLOWED_UPLOAD_EXTENSIONS = '.pdf,.txt,.docx'
+ * file pickers honour those far more reliably than MIME types. `.jpg` and
+ * `.jpeg` are both listed because pickers match the literal suffix. */
+export const ALLOWED_UPLOAD_EXTENSIONS = '.pdf,.txt,.docx,.jpg,.jpeg,.png'
 
 const BYTES_PER_MEGABYTE = 1_048_576
 
@@ -108,9 +112,9 @@ export function attachedFromSummary(summary: DocumentSummaryData): AttachedDocum
  * Project a RESTORED document onto the same interface shape.
  *
  * Separate from `attachedFromSummary` because the two server shapes are
- * genuinely different types (`DocumentSummary` carries `conversation_id` and
- * `quota_remaining`; a restored card carries neither), and collapsing them
- * into one loose shape is how a field quietly goes missing. The RESULT is
+ * genuinely different types (`DocumentSummary` carries `conversation_id`; a
+ * restored card does not), and collapsing them into one loose shape is how a
+ * field quietly goes missing. The RESULT is
  * identical, which is the point: a document restored after a reload is
  * indistinguishable on screen from one just uploaded, and carries the same
  * delete control.

@@ -117,6 +117,28 @@ def owner_clause(model: Any, owner: Owner) -> Any:
     return (model.user_id.is_(None)) & (model.anon_token == owner.anon_token)
 
 
+def unexpired_clause(model: Any) -> Any:
+    """Return the WHERE clause excluding rows whose retention window closed.
+
+    `expires_at` was honoured only by `scripts/purge_retention.py`, so a row
+    stayed fully readable until the cron next ran -- up to its interval past
+    the TTL the person was promised (test-suite review 2026-12-05, finding
+    3.4). An anonymous upload's `retention_notice` states that window to
+    them; serving the row beyond it because a cron has not fired is a
+    promise broken by scheduling, invisibly.
+
+    `expires_at IS NULL` means "never expires" and must keep reading as
+    live: that is how an authenticated owner's history is kept, and how
+    every row in Mode A is written (see `_anonymous_expiry`).
+
+    A clause rather than a check for the same reason as `owner_clause`: a
+    caller that has to remember is a caller that will forget, and the review
+    found four read paths that had.
+    """
+    now = datetime.now(UTC)
+    return (model.expires_at.is_(None)) | (model.expires_at > now)
+
+
 def owner_columns(owner: Owner) -> dict[str, str | None]:
     """Return the `user_id`/`anon_token` values to WRITE for `owner`.
 
@@ -158,7 +180,9 @@ def find_owned_conversation(
     """
     return session.execute(
         select(Conversation).where(
-            Conversation.id == conversation_id, owner_clause(Conversation, owner)
+            Conversation.id == conversation_id,
+            owner_clause(Conversation, owner),
+            unexpired_clause(Conversation),
         )
     ).scalar_one_or_none()
 

@@ -31,9 +31,11 @@ Bounded on three axes, because a PDF is attacker-controlled input:
 from __future__ import annotations
 
 import base64
+import io
 import logging
 
 import pymupdf
+from PIL import Image
 
 logger = logging.getLogger(__name__)
 
@@ -143,6 +145,156 @@ def render_pdf_pages(data: bytes, max_pages: int) -> tuple[bytes, ...]:
             images.append(jpeg)
             total_bytes += len(jpeg)
     return tuple(images)
+
+
+#: Declared pixel ceiling for an uploaded photograph, read from the image
+#: header before any pixels are decoded -- the same before-allocation
+#: principle as `MAX_OCR_PAGE_PIXELS`.
+#:
+#: 24 MP covers any phone or camera somebody photographs a notice with, and
+#: is deliberately far below Pillow's own bomb guard so a crafted header is
+#: refused rather than decoded. It was 50 MP briefly, which was a ceiling set
+#: above an existing bound for no reason: the output is normalised to
+#: `MAX_OCR_PAGE_PIXELS` regardless, so every pixel between the two was
+#: decoded only to be thrown away.
+MAX_PHOTO_PIXELS = 24_000_000
+
+#: What a photograph is downscaled TO, as distinct from the ceiling above
+#: which one is refused.
+#:
+#: Measured, three transcriptions of the same photographed notice per size,
+#: scored on six facts a reader would need (the amount, the deadline, the
+#: names, the address):
+#:
+#:     9.0 MP  3464x2598  8085 prompt tokens  5,6,6 -> 5.7/6
+#:     6.0 MP  2449x1837  7830 prompt tokens  5,6,5 -> 5.3/6
+#:     4.0 MP  2309x1732  5300 prompt tokens  4,4,5 -> 4.3/6
+#:     2.0 MP  1632x1224  2750 prompt tokens  3/6 (single sample)
+#:     1.2 MP  1264x948   1718 prompt tokens  0/6 (single sample)
+#:
+#: Accuracy does fall with resolution. An earlier single sample per size
+#: suggested 4 MP read as well as 9 and it does not, which is why each row
+#: above says how many runs it is: at a fixed size the score varies by a
+#: fact or two between identical requests, so one sample cannot separate
+#: two neighbouring sizes.
+#:
+#: 6 MP is the row worth knowing: it costs within 3% of 9 MP's tokens,
+#: because the provider tiles images rather than charging per pixel. Halving
+#: the pixels does not halve the bill, so resolution is a poor cost lever --
+#: the page cap and `document_ocr_enabled` are the ones with real leverage.
+#:
+#: 4 MP is a deliberate trade, chosen by the operator with these numbers in
+#: hand: a third fewer prompt tokens for roughly one fact in six. Raising
+#: this toward 9 MP buys that accuracy back for less than the pixel count
+#: suggests. Below 2 MP transcription stops being usable, and at 1.2 MP --
+#: what a 110 DPI page render produces -- it read nothing, which is why a
+#: photograph cannot just reuse `OCR_DPI`.
+#:
+#: The test image used a small font, so it is a hard case, not a typical one.
+PHOTO_TARGET_PIXELS = 4_000_000
+
+#: Pixel modes `normalise_photo` will decode. Anything else -- 32-bit float
+#: TIFF-style modes, CMYK, LAB -- is refused rather than converted, because
+#: the conversion is where the surprising memory and the surprising decoder
+#: paths live, and no phone produces them.
+_PHOTO_MODES = frozenset({"L", "LA", "P", "RGB", "RGBA"})
+
+
+#: The only decoders `normalise_photo` will let Pillow choose from, and the
+#: declared content type each one is allowed to serve.
+#:
+#: Without this, `Image.open` picks from every decoder Pillow was built with,
+#: so a file declared `image/jpeg` could actually be a crafted TIFF, DDS or
+#: BLP and would be handed to a far less exercised decoder than the two this
+#: feature was written and tested against. The content-type allowlist checks
+#: what the upload CLAIMS to be; this checks what it IS. `extract_pages`
+#: already holds the same line for documents -- a `.pdf` whose bytes are a
+#: ZIP is refused before `pypdf` sees it -- and images were the one path
+#: that did not.
+_PHOTO_FORMATS: dict[str, str] = {"image/jpeg": "JPEG", "image/png": "PNG"}
+
+
+
+def _fitted_size(
+    width: int, height: int, target: int = PHOTO_TARGET_PIXELS
+) -> tuple[int, int]:
+    """Return `width`x`height` scaled down to fit `target` pixels.
+
+    Returned unchanged when it already fits, so this is safe to hand to
+    `Image.draft`, which only ever reduces.
+    """
+    pixels = width * height
+    if pixels <= target:
+        return (width, height)
+    scale = (target / pixels) ** 0.5
+    return (max(int(width * scale), 1), max(int(height * scale), 1))
+
+
+
+def normalise_photo(data: bytes, content_type: str) -> bytes | None:
+    """Return an uploaded photograph as a JPEG a model can read, or None.
+
+    Photographs are the other half of how Indian legal paperwork arrives: a
+    notice held up to a phone camera, not a scanner. They need no PDF
+    rendering -- the upload already IS a page image -- but they do need
+    normalising, because a phone photo is bigger than anything this pipeline
+    should send.
+
+    A 12 MP photo (4032x3024) exceeds `MAX_OCR_PAGE_PIXELS`, so photographs
+    are DOWNSCALED where a PDF page over that limit is skipped. The
+    difference is intent: an oversized PDF page is a declared MediaBox and
+    almost certainly hostile, while an oversized photo is simply what every
+    modern phone produces. Skipping those would refuse the documents this
+    feature exists to accept.
+
+    Returns None for anything Pillow cannot open with one of the two
+    permitted decoders, whose actual format does not match the declared
+    `content_type`, or whose header declares more than `MAX_PHOTO_PIXELS`,
+    so the caller's existing refusal path handles it.
+    """
+    expected = _PHOTO_FORMATS.get(content_type)
+    if expected is None:
+        return None
+
+    try:
+        with Image.open(io.BytesIO(data), formats=list(_PHOTO_FORMATS.values())) as image:
+            if image.format != expected:
+                logger.warning(
+                    "refusing a photograph whose bytes are not what it claims. "
+                    "declared=%s actual=%s",
+                    content_type,
+                    image.format,
+                )
+                return None
+            pixels = image.width * image.height
+            if pixels > MAX_PHOTO_PIXELS:
+                logger.warning(
+                    "refusing a photograph whose header declares too many "
+                    "pixels. pixels=%d limit=%d",
+                    pixels,
+                    MAX_PHOTO_PIXELS,
+                )
+                return None
+            if image.mode not in _PHOTO_MODES:
+                logger.warning("refusing an unexpected pixel mode. mode=%s", image.mode)
+                return None
+            # Ask libjpeg to decode at a reduced scale where it can. Without
+            # this the full-resolution pixels are materialised and then
+            # thrown away by the resize below -- a 24 MP photo costs ~72 MB
+            # of RGB to produce a 9 MP result. A no-op for PNG.
+            image.draft("RGB", _fitted_size(image.width, image.height))
+            frame = image.convert("RGB")
+    except Exception:  # noqa: BLE001 -- not a readable image, see the docstring
+        return None
+
+    if frame.width * frame.height > PHOTO_TARGET_PIXELS:
+        frame = frame.resize(
+            _fitted_size(frame.width, frame.height), Image.LANCZOS
+        )
+
+    buffer = io.BytesIO()
+    frame.save(buffer, "JPEG", quality=OCR_JPEG_QUALITY)
+    return buffer.getvalue()
 
 
 def as_data_uri(jpeg: bytes) -> str:

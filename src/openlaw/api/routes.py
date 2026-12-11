@@ -616,6 +616,35 @@ def caller_owner(
                 error.detail,
             )
     return Owner(user_id=None, anon_token=_anon_token(request, settings))
+def free_caller(
+    request: Request,
+    settings: Settings,
+    session_factory: Callable,
+    authorization: str | None,
+    language: str | None,
+) -> Owner:
+    """Rate-limit and identify a request that costs no quota.
+
+    `caller_owner` consumes nothing but also rate-limits nothing, because the
+    operations it was written for -- deleting a document, re-reading a paid
+    transcript -- are cheap. Uploading is not: a scanned document is read by
+    the model page by page, so an upload that costs no quota still must not
+    be unlimited. This applies the same IP-keyed burst limit `metered_caller`
+    applies first, then returns the identity without touching the allowance.
+
+    Quota meters one thing: questions. An upload is how somebody asks a good
+    question, not a separate purchase -- charging for it taxed the single
+    action this product exists to support, and made the number on screen mean
+    "questions left, unless you attach anything". The burst limit, the
+    per-conversation document cap and `max_document_pages` bound the work
+    instead, none of which is a currency anybody has to count.
+    """
+    if settings.burst_limit_enforced:
+        _check_rate_limit(
+            request, _client_key(request, settings), "", None, language, settings
+        )
+    return caller_owner(request, settings, session_factory, authorization)
+
 
 
 def metered_caller(

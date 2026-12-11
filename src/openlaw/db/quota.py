@@ -95,11 +95,11 @@ def _require_positive_cost(cost: int) -> None:
 def check_quota(used: int, limit: int, enabled: bool, cost: int = 1) -> QuotaDecision:
     """Return the quota decision for a user who has used `used` questions.
 
-    `cost` is how many units THIS request consumes (Plan 6 Task 15): a turn
-    costs 1, an upload costs `max(1, ceil(page_count / PAGES_PER_QUOTA_UNIT))`
-    -- see `openlaw.documents.PAGES_PER_QUOTA_UNIT`. The decision is whether
-    the whole cost fits, never whether one unit does: a 4-unit upload with 2
-    units left is refused outright rather than consuming what it can.
+    `cost` is how many units THIS request consumes. Everything metered costs
+    exactly 1 today -- a question -- since uploads became free; `cost` stays
+    because the decision it expresses is "does the WHOLE cost fit", never
+    "does one unit fit", and a multi-unit action must be refused outright
+    rather than consuming what it can.
 
     `used` is reported back unchanged, exactly as it is given: this function
     is pure policy and the caller owns the counter (see
@@ -164,15 +164,13 @@ def consume_quota(
     rather than a read-modify-write, and why this function commits its own
     transaction.
 
-    `cost` defaults to 1 -- one question, the only cost that existed before
-    Plan 6 Task 15. An upload costs `max(1, ceil(page_count /
-    PAGES_PER_QUOTA_UNIT))`, because a 20-page document is not the same
-    expense as a one-line question: it is parsed, crisis-scanned, encrypted
-    page by page, and then re-read into the model's context on every later
-    turn of its conversation. The `questions_used + cost <= limit` guard keeps
-    the check and the increment inside the same statement for a multi-unit
-    cost exactly as it did for a single one, so a 4-unit upload can never
-    half-consume an allowance that had room for only 2.
+    `cost` defaults to 1, which is now every metered action: a question.
+    Uploads were briefly charged by page count and are free again -- see
+    `openlaw.api.artifacts.upload_document` for why metering two different
+    things made the balance on screen unreadable. The parameter stays
+    because the `questions_used + cost <= limit` guard keeps the check and
+    the increment inside one statement for a multi-unit cost exactly as it
+    does for a single one, so nothing can ever half-consume an allowance.
     """
     _require_positive_cost(cost)
     if not enabled:

@@ -52,7 +52,7 @@ none, are cut at `CHARS_PER_TEXT_PAGE`, and are bounded by
 applies to them (see `page_cap_for`, which is the single place that choice is
 made). Either way `page_count` bounds three things at once -- the page cap,
 the quota charge
-(`max(1, ceil(page_count / PAGES_PER_QUOTA_UNIT))`) and, through
+(nothing any more -- uploading is free) and, through
 `chunk_pages`, how many encrypted excerpt rows one upload can create. It is
 therefore only a real bound if it is a function of extracted VOLUME for
 every content type, and exactly one format gets that for free:
@@ -127,6 +127,7 @@ from openlaw.documents import (
 _PDF_CONTENT_TYPE = "application/pdf"
 _DOCX_CONTENT_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 _TEXT_CONTENT_TYPE = "text/plain"
+_IMAGE_CONTENT_TYPES = frozenset({"image/jpeg", "image/png"})
 
 # Magic bytes used to verify a declared content type against the file's
 # actual shape, so a mislabelled upload fails as `unsupported_type` instead
@@ -195,6 +196,19 @@ def extract_pages(data: bytes, content_type: str, settings: Settings) -> tuple[E
     if len(data) > settings.max_upload_bytes:
         max_mb = settings.max_upload_bytes / (1024 * 1024)
         raise ExtractionError("too_large", f"This file is larger than {max_mb:.0f} MB.")
+
+    if content_type in _IMAGE_CONTENT_TYPES:
+        # A photograph has no text layer to parse, ever. Raising `no_text`
+        # rather than inventing a branch here keeps this module parser-only
+        # and hands the image to the one seam that can read it --
+        # `openlaw.documents.store._pages_for`, which routes it to
+        # `openlaw.documents.vision_ocr`. Reached only when OCR is off or
+        # could read nothing.
+        raise ExtractionError(
+            "no_text",
+            "We could not read any text from this photo. Please try a "
+            "clearer picture, or describe the document instead.",
+        )
 
     if content_type == _PDF_CONTENT_TYPE:
         pages = _extract_pdf_pages(data, settings)
@@ -277,6 +291,7 @@ def scan_for_crisis(
     joiner = "" if synthetic_pagination else "\n"
     text = _WHITESPACE_RUN.sub(" ", joiner.join(page.text for page in pages))
     return detect_crisis(text.strip())
+
 
 
 def _extract_pdf_pages(data: bytes, settings: Settings) -> tuple[ExtractedPage, ...]:

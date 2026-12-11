@@ -165,8 +165,15 @@ class Settings(BaseSettings):
     # made unrepresentable rather than offered as a knob: do NOT "fix" the
     # missing option back in. This is NOT an alias for `auth_enabled`.
     quota_enabled: bool = Field(default=None, validate_default=True)  # type: ignore[assignment]
+    # Questions per calendar month, and the only thing quota meters: an
+    # upload is free (`openlaw.api.artifacts.upload_document`), so this
+    # number means what the UI calls it -- "Free questions left".
     monthly_quota: int = 30
-    anonymous_quota: int = 3
+    # Raised from 3. A person photographing a notice used to spend one unit
+    # on the upload and was out of questions two turns later, which ended
+    # the exact journey this product exists for. Five leaves room to read a
+    # document and actually talk about it.
+    anonymous_quota: int = 5
     # Supabase auth (email + Google). Left unset in self-hosted/dev use.
     supabase_url: str | None = None
     supabase_jwt_secret: str | None = None
@@ -280,9 +287,9 @@ class Settings(BaseSettings):
     # hard-coded at any call site -- see openlaw.documents' module docstring
     # for the full set of limits this settings block owns.
     max_upload_bytes: int = 10_485_760
-    # Per-document page cap. Pairs with `PAGES_PER_QUOTA_UNIT` in
-    # openlaw.documents to bound the model-context and quota cost of any one
-    # upload.
+    # Per-document page cap. Since uploading costs no quota, this and
+    # `max_documents_per_conversation` are what actually bound one upload's
+    # model-context and OCR cost -- a limit rather than a currency.
     #
     # Raised from 20 because the cap binds hardest on the format it fits
     # worst. `text/plain` has no pages of its own: openlaw.documents

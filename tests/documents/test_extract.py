@@ -140,8 +140,25 @@ def _not_a_docx_zip_bytes() -> bytes:
 
 def test_rejects_a_content_type_outside_the_allowed_set() -> None:
     with pytest.raises(ExtractionError) as exc_info:
-        extract_pages(b"whatever", "image/png", _settings())
+        extract_pages(b"whatever", "image/tiff", _settings())
     assert exc_info.value.reason == "unsupported_type"
+
+
+def test_an_allowed_image_is_refused_as_no_text_so_ocr_can_take_it() -> None:
+    """A photograph reaches `no_text`, not `unsupported_type`.
+
+    `image/jpeg` and `image/png` became allowed once there was something
+    that could read them. This module stays parser-only, so it refuses them
+    with the one reason `openlaw.documents.store._pages_for` routes to OCR.
+    Getting this wrong in either direction is silent: `unsupported_type`
+    would refuse every photo outright, and inventing a parser branch here
+    would break this module's no-network guarantee.
+    """
+    for content_type in ("image/jpeg", "image/png"):
+        with pytest.raises(ExtractionError) as exc_info:
+            extract_pages(b"\x89PNG\r\n\x1a\n" + b"0" * 64, content_type, _settings())
+        assert exc_info.value.reason == "no_text"
+        assert "photo" in str(exc_info.value).lower()
 
 
 def test_rejects_a_pdf_content_type_whose_bytes_are_actually_a_zip() -> None:
@@ -183,7 +200,7 @@ def test_unsupported_type_is_reported_even_for_an_oversized_file() -> None:
     runs first regardless of size."""
     settings = _settings(max_upload_bytes=5)
     with pytest.raises(ExtractionError) as exc_info:
-        extract_pages(os.urandom(500), "image/png", settings)
+        extract_pages(os.urandom(500), "image/tiff", settings)
     assert exc_info.value.reason == "unsupported_type"
 
 

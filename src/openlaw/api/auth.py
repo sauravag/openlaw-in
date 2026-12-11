@@ -71,7 +71,7 @@ from pydantic import BaseModel, ConfigDict, EmailStr, ValidationError
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from openlaw.db.models import User
+from openlaw.db.models import DeletedAccount, User
 
 _BEARER_PREFIX = "bearer "
 _ALLOWED_ALGORITHMS = ["HS256"]
@@ -241,10 +241,25 @@ def upsert_user(session: Session, identity: AuthenticatedUser) -> User:
             _flush_or_deny(session)
         return user
 
+    if _account_was_deleted(session, identity.user_id):
+        raise AuthError("this account was deleted")
+
     user = User(id=identity.user_id, email=email)
     session.add(user)
     _flush_or_deny(session)
     return user
+
+
+def _account_was_deleted(session: Session, user_id: str) -> bool:
+    """Whether `user_id` erased its account and must not be recreated.
+
+    Checked only on the CREATE path. An existing row is returned as before,
+    so this costs a query exactly once per genuinely-new subject and never
+    on an ordinary request by a signed-in person.
+    """
+    return (
+        session.get(DeletedAccount, user_id) is not None
+    )
 
 
 def _flush_or_deny(session: Session) -> None:

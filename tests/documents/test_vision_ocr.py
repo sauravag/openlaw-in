@@ -98,7 +98,7 @@ def test_the_configured_cap_is_what_reaches_the_renderer(monkeypatch) -> None:
     ocr = build_ocr_fn(_Adapter(), _registry(), _settings(max_document_pages=42))
     assert ocr is not None
 
-    ocr(b"%PDF-fake")
+    ocr(b"%PDF-fake", "application/pdf")
 
     assert seen == [42]
 
@@ -140,7 +140,7 @@ def test_a_scan_is_read_instead_of_refused(monkeypatch) -> None:
     read_pages = (ExtractedPage(page_number=1, text="Read from the image."),)
 
     pages = _pages_for(
-        b"%PDF-fake", "application/pdf", _settings(), lambda data: read_pages
+        b"%PDF-fake", "application/pdf", _settings(), lambda data, content_type: read_pages
     )
 
     assert [page.text for page in pages] == ["Read from the image."]
@@ -155,7 +155,7 @@ def test_a_refusal_that_is_not_no_text_is_never_sent_to_ocr(monkeypatch) -> None
     monkeypatch.setattr("openlaw.documents.store.extract_pages", corrupt)
     called = False
 
-    def ocr(data: bytes):
+    def ocr(data: bytes, content_type: str):
         nonlocal called
         called = True
         return ()
@@ -172,7 +172,7 @@ def test_only_a_pdf_goes_to_ocr(monkeypatch) -> None:
     monkeypatch.setattr("openlaw.documents.store.extract_pages", _no_text)
     called = False
 
-    def ocr(data: bytes):
+    def ocr(data: bytes, content_type: str):
         nonlocal called
         called = True
         return ()
@@ -190,7 +190,7 @@ def test_an_unreadable_scan_still_gets_the_message_that_names_the_problem(
     monkeypatch.setattr("openlaw.documents.store.extract_pages", _no_text)
 
     with pytest.raises(ExtractionError) as raised:
-        _pages_for(b"x", "application/pdf", _settings(), lambda data: ())
+        _pages_for(b"x", "application/pdf", _settings(), lambda data, content_type: ())
     assert raised.value.reason == "no_text"
 
 
@@ -217,7 +217,7 @@ def test_a_page_the_model_cannot_read_is_skipped_not_fatal(caplog, monkeypatch) 
     assert ocr is not None
 
     with caplog.at_level(logging.WARNING):
-        pages = ocr(b"%PDF-fake")
+        pages = ocr(b"%PDF-fake", "application/pdf")
 
     assert pages == ()
     assert adapter.calls == 2, "every page is attempted, not just the first"
@@ -237,7 +237,7 @@ def test_each_page_is_sent_as_its_own_image_with_its_own_page_number(
     ocr = build_ocr_fn(adapter, _registry(), _settings())
     assert ocr is not None
 
-    pages = ocr(b"%PDF-fake")
+    pages = ocr(b"%PDF-fake", "application/pdf")
 
     assert [page.page_number for page in pages] == [1, 2, 3]
     assert len(adapter.calls) == 3
@@ -282,3 +282,76 @@ def test_the_pages_kept_are_bounded_in_aggregate_not_just_one_by_one(
     assert "total byte budget" in " ".join(
         record.getMessage() for record in caplog.records
     )
+
+
+class TestAPhotographIsParsedOnlyAsWhatItClaimsToBe:
+    """The bytes must match the declared type, and cost what they declare.
+
+    `extract_pages` has always refused a `.pdf` whose bytes are a ZIP before
+    `pypdf` sees it. Images were the one accepted path without that check:
+    `Image.open` chose from every decoder Pillow was built with, so a file
+    declared `image/jpeg` could be a crafted TIFF or DDS handed to a decoder
+    this feature was never written against.
+    """
+
+    @staticmethod
+    def _encoded(fmt: str, size: tuple[int, int] = (400, 300), mode: str = "RGB") -> bytes:
+        import io
+
+        from PIL import Image
+
+        buffer = io.BytesIO()
+        Image.new(mode, size).save(buffer, fmt)
+        return buffer.getvalue()
+
+    def test_a_real_jpeg_and_png_are_accepted(self) -> None:
+        from openlaw.documents.page_images import normalise_photo
+
+        assert normalise_photo(self._encoded("JPEG"), "image/jpeg") is not None
+        assert normalise_photo(self._encoded("PNG"), "image/png") is not None
+
+    def test_bytes_that_are_not_the_declared_format_are_refused(self) -> None:
+        from openlaw.documents.page_images import normalise_photo
+
+        assert normalise_photo(self._encoded("PNG"), "image/jpeg") is None
+        assert normalise_photo(self._encoded("JPEG"), "image/png") is None
+
+    def test_a_format_outside_the_two_decoders_is_refused(self) -> None:
+        # Mislabelled as JPEG, so only the decoder restriction catches it.
+        from openlaw.documents.page_images import normalise_photo
+
+        assert normalise_photo(self._encoded("TIFF"), "image/jpeg") is None
+        assert normalise_photo(self._encoded("BMP"), "image/png") is None
+
+    def test_an_undeclarable_content_type_is_refused(self) -> None:
+        from openlaw.documents.page_images import normalise_photo
+
+        assert normalise_photo(self._encoded("TIFF"), "image/tiff") is None
+
+    def test_an_unexpected_pixel_mode_is_refused(self) -> None:
+        # CMYK and friends are where the surprising conversions live, and no
+        # phone produces them.
+        from openlaw.documents.page_images import normalise_photo
+
+        assert normalise_photo(self._encoded("JPEG", mode="CMYK"), "image/jpeg") is None
+
+    def test_a_photo_is_normalised_to_the_page_pixel_cap(self) -> None:
+        import io
+
+        from PIL import Image
+
+        from openlaw.documents.page_images import (
+            MAX_PHOTO_PIXELS,
+            PHOTO_TARGET_PIXELS,
+            normalise_photo,
+        )
+
+        # The ceiling above which a photo is refused must stay above the
+        # size every accepted photo is reduced to; otherwise pixels are
+        # decoded only to be discarded.
+        assert MAX_PHOTO_PIXELS >= PHOTO_TARGET_PIXELS
+
+        out = normalise_photo(self._encoded("JPEG", (4032, 3024)), "image/jpeg")
+        assert out is not None
+        decoded = Image.open(io.BytesIO(out))
+        assert decoded.width * decoded.height <= PHOTO_TARGET_PIXELS

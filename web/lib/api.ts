@@ -210,8 +210,7 @@ function isDocumentSummary(value: unknown): value is DocumentSummaryData {
     typeof body.page_count === "number" &&
     typeof body.conversation_id === "string" &&
     (body.expires_at === null || typeof body.expires_at === "string") &&
-    typeof body.retention_notice === "string" &&
-    typeof body.quota_remaining === "number"
+    typeof body.retention_notice === "string"
   );
 }
 
