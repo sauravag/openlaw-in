@@ -273,7 +273,12 @@ services:
       # true with auth off is a startup error. Pinned by tests/test_config.py.
       OPENLAW_QUOTA_ENABLED: ${OPENLAW_QUOTA_ENABLED:-${OPENLAW_AUTH_ENABLED:-false}}
       OPENLAW_MONTHLY_QUOTA: ${OPENLAW_MONTHLY_QUOTA:-30}
-      OPENLAW_ANONYMOUS_QUOTA: ${OPENLAW_ANONYMOUS_QUOTA:-3}
+      OPENLAW_ANONYMOUS_QUOTA: ${OPENLAW_ANONYMOUS_QUOTA:-5}
+      # OCR page budgets -- an operator spend rail, not a user quota. Free
+      # uploads mean a scan is read page by page at the operator's cost, and
+      # the burst window is a rate, not a budget. See openlaw.db.ocr_budget.
+      OPENLAW_OCR_PAGES_PER_DAY: ${OPENLAW_OCR_PAGES_PER_DAY:-2000}
+      OPENLAW_OCR_PAGES_PER_MONTH_PER_OWNER: ${OPENLAW_OCR_PAGES_PER_MONTH_PER_OWNER:-300}
       # Left blank: sign-in is optional infrastructure, not required for the
       # anonymous Q&A path this compose file ships working out of the box.
       # Set both to enable Supabase email magic-link auth.

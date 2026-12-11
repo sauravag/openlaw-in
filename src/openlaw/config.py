@@ -165,6 +165,22 @@ class Settings(BaseSettings):
     # made unrepresentable rather than offered as a knob: do NOT "fix" the
     # missing option back in. This is NOT an alias for `auth_enabled`.
     quota_enabled: bool = Field(default=None, validate_default=True)  # type: ignore[assignment]
+    # OCR page budgets -- an operator spend rail, not a user-facing quota.
+    # Uploading is free and a scan is read page by page, so these are what
+    # actually bound what this deployment can spend on OCR. Deliberately
+    # generous: a person reading their own paperwork will never see them,
+    # which is the point of a rail rather than a currency.
+    #
+    # The global figure is the real ceiling and is per DAY, because a spend
+    # cap nobody can escape is worth more than a tidy monthly number: 2,000
+    # pages is roughly $3 a day at the current per-page cost.
+    ocr_pages_per_day: int = 2_000
+    # Per identity, per month. Not a spend ceiling (an anonymous caller can
+    # discard a cookie) but it stops one caller draining the global budget
+    # and refusing everybody else -- which is the failure a global-only cap
+    # invites.
+    ocr_pages_per_month_per_owner: int = 300
+
     # Questions per calendar month, and the only thing quota meters: an
     # upload is free (`openlaw.api.artifacts.upload_document`), so this
     # number means what the UI calls it -- "Free questions left".

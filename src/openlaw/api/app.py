@@ -68,6 +68,7 @@ from openlaw.api.conversation_list import router as conversation_list_router
 from openlaw.api.refusal import crisis_extras, refusal_detail
 from openlaw.api.routes import router
 from openlaw.config import Settings
+from openlaw.documents.vision_ocr import VisionOcr
 
 logger = logging.getLogger(__name__)
 
@@ -190,15 +191,20 @@ def create_app(
     answer_fn: Callable,
     session_factory: Callable,
     settings: Settings,
-    ocr_fn: Callable | None = None,
+    ocr_fn: VisionOcr | None = None,
 ) -> FastAPI:
     """Build the application with its dependencies wired in.
 
-    `ocr_fn` reads a PDF whose words are pixels rather than text, by showing
-    its pages to the generator (`openlaw.documents.vision_ocr`). Optional and
-    defaulting to None so that a test app, and any caller that does not want
-    to spend model money on uploads, behaves exactly as before: a scan is
-    refused with `no_text` rather than read.
+    `ocr_fn` reads a PDF or photograph whose words are pixels rather than
+    text, by showing its pages to the generator
+    (`openlaw.documents.vision_ocr`). It is a `VisionOcr`, not one callable,
+    because rendering and reading are deliberately separate steps: the OCR
+    page budget is reserved from the rendered count before anything is paid
+    to read it (`openlaw.db.ocr_budget`).
+
+    Optional and defaulting to None so that a test app, and any caller that
+    does not want to spend model money on uploads, behaves exactly as
+    before: a scan is refused with `no_text` rather than read.
     """
     app = FastAPI(title="OpenLaw.in", version="0.1.0")
     app.state.answer_fn = answer_fn

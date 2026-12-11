@@ -228,6 +228,23 @@ _REFUSAL_DETAIL: dict[str, dict[str, str]] = {
             "बारे में सवाल है उसे टाइप कर दें।"
         ),
     },
+    "upload_ocr_budget_exhausted": {
+        # Deliberately about this service, not about the person: they did
+        # nothing wrong and this is not their quota (see
+        # `openlaw.db.ocr_budget`). It names the one thing they can do that
+        # works immediately -- a file whose text is selectable needs no OCR
+        # at all -- rather than only telling them to come back later.
+        "en": (
+            "We have read as many scanned pages as we can today. Please try "
+            "again tomorrow, or send a file with selectable text, or type out "
+            "the part you have a question about."
+        ),
+        "hi": (
+            "आज हम जितने स्कैन किए गए पन्ने पढ़ सकते थे, पढ़ चुके हैं। कृपया कल "
+            "दोबारा कोशिश करें, या ऐसी फ़ाइल भेजें जिसमें टेक्स्ट चुना जा सके, या "
+            "जिस हिस्से के बारे में सवाल है उसे टाइप कर दें।"
+        ),
+    },
     "uploads_disabled": {
         "en": (
             "File uploads are turned off on this service right now. You can "
@@ -414,6 +431,11 @@ REFUSAL_STATUS: dict[str, int] = {
     "upload_too_many_pages": 422,
     "upload_no_text": 422,
     "upload_corrupt": 422,
+    # 503, not 422: nothing is wrong with the file. The service has
+    # temporarily run out of OCR budget, which is a server-side condition
+    # and retryable -- telling a caller their valid scan was unprocessable
+    # would be a lie they might act on by editing a perfectly good file.
+    "upload_ocr_budget_exhausted": 503,
     "uploads_disabled": 422,
     "too_many_documents": 422,
     "not_found": 404,
@@ -448,6 +470,10 @@ EXTRACTION_REFUSAL_KEYS: dict[str, str] = {
     "too_many_pages": "upload_too_many_pages",
     "no_text": "upload_no_text",
     "corrupt": "upload_corrupt",
+    # An operator spend rail, not the caller's fault and not their quota --
+    # see `openlaw.db.ocr_budget`. The copy says "today" because the ceiling
+    # that usually bites is the global daily one.
+    "ocr_budget_exhausted": "upload_ocr_budget_exhausted",
 }
 
 

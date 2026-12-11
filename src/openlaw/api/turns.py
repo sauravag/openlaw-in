@@ -39,6 +39,7 @@ from openlaw.db.conversations import (
     create_conversation,
     load_history,
 )
+from openlaw.db.ocr_budget import ocr_budgets, reserve_ocr_pages
 from openlaw.documents.context import DocumentExcerpt
 from openlaw.documents.store import (
     AuditFn,
@@ -51,6 +52,11 @@ if TYPE_CHECKING:  # pragma: no cover - import cycle / load-cost guard only
     from openlaw.language.pipeline import LocalisedAnswer
 
 logger = logging.getLogger(__name__)
+
+
+#: Reserves `pages` against `owner`'s OCR budgets, durably. False means
+#: the budgets cannot cover them and nothing may be read.
+ReserveOcrFn = Callable[[Owner, int], bool]
 
 
 def durable_audit(session_factory: Callable) -> AuditFn:
@@ -85,6 +91,36 @@ def durable_audit(session_factory: Callable) -> AuditFn:
             audit(audit_session, document_id, owner, action)
 
     return audit_fn
+
+
+def durable_ocr_reserve(
+    session_factory: Callable, settings: Settings
+) -> ReserveOcrFn:
+    """Return a reservation that commits on its OWN session.
+
+    **The ruling this closes, which is `durable_audit`'s ruling again.** The
+    first version of the OCR budget reserved pages on the request's session,
+    so the reservation lived and died with the upload's transaction -- and
+    the upload most likely to be rolled back is exactly the one the budget
+    exists to bound. A scan the model cannot read raises `no_text` after the
+    pages have been paid for, the transaction is discarded, and the budget
+    forgets the spend. Repeat for unbounded cost: the rail recorded nothing
+    precisely when it mattered.
+
+    So the reservation is committed immediately, before any model call, and
+    is never refunded afterwards. The money is spent whatever the upload
+    goes on to do, and a budget that refunds a refusal is not a budget.
+    """
+
+    def reserve(owner: Owner, pages: int) -> bool:
+        # A session of its own, which is the whole point: `reserve_ocr_pages`
+        # commits, and it must never be handed the one the upload is using.
+        with session_factory() as budget_session:
+            return reserve_ocr_pages(
+                budget_session, ocr_budgets(owner, settings), pages
+            )
+
+    return reserve
 
 
 #: Audit actions written on the request's own transaction rather than a

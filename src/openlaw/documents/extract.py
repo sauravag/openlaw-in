@@ -161,7 +161,8 @@ class ExtractionError(Exception):
     """Raised when `extract_pages` cannot produce citable text.
 
     `reason` is one of `'too_large'`, `'unsupported_type'`,
-    `'too_many_pages'`, `'no_text'`, `'corrupt'` -- a closed set a caller
+    `'too_many_pages'`, `'no_text'`, `'corrupt'`,
+    `'ocr_budget_exhausted'` -- a closed set a caller
     can switch on to render a specific, help-carrying refusal, rather than
     parsing this exception's message text.
     """

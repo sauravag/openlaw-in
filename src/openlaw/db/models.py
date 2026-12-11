@@ -101,6 +101,48 @@ class QuotaUsage(Base):
     questions_used: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
 
 
+class OcrPageUsage(Base):
+    """OCR pages read against one budget scope in one period.
+
+    An operator-side spend rail, NOT a user-facing quota. Uploading costs no
+    quota (`openlaw.api.artifacts.upload_document`), and a scanned document
+    is read by the model page by page, so without this the only bound on
+    paid OCR is the per-IP burst window -- which is in-memory, resets on
+    restart, and allows roughly 30 uploads a minute. At 100 pages each that
+    is real money per minute from one caller.
+
+    `scope` is deliberately a free-form key rather than a user id, because
+    two different budgets share this table and the mechanism:
+
+    - `'global'` -- the whole deployment, per day. The ceiling that actually
+      bounds what this service can spend, which no caller can escape by
+      clearing a cookie or signing out.
+    - `'user:<subject>'` / `'anon:<token>'` -- one identity, per month. Not a
+      spend ceiling (a cookie is cheap to discard) but it stops one caller
+      consuming the global budget and denying everybody else, which is what
+      a global-only cap would turn a cost attack into.
+
+    Keyed by identity, never by IP, for the reason
+    `openlaw.api.routes`'s module docstring gives about quota: shared
+    addresses are the norm here -- a cybercafe, a carrier NAT -- and an
+    IP-keyed budget would have one person exhaust a village's.
+    """
+
+    __tablename__ = "ocr_page_usage"
+    __table_args__ = (
+        UniqueConstraint("scope", "period"),
+        # Same reasoning as `quota_usage`: a negative counter is a budget
+        # that can be bypassed, and forbidding it at the database layer
+        # costs nothing. The atomic UPDATE is what enforces the limit.
+        CheckConstraint("pages_used >= 0", name="ck_ocr_page_usage_pages_nonnegative"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_new_id)
+    scope: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    period: Mapped[date] = mapped_column(Date, nullable=False)
+    pages_used: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+
+
 class DeletedAccount(Base):
     """A subject id that erased its account, so a live token cannot revive it.
 

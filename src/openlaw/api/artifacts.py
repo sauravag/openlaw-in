@@ -77,7 +77,7 @@ from openlaw.api.schemas import (
     render_document_claims,
     validated_uuid,
 )
-from openlaw.api.turns import durable_audit
+from openlaw.api.turns import durable_audit, durable_ocr_reserve
 from openlaw.config import Settings
 from openlaw.db.conversations import (
     AccessDenied,
@@ -358,6 +358,7 @@ def _store_and_summarise(
                 session, owner, conversation_id, filename, content_type, data,
                 settings, durable_audit(session_factory),
                 ocr_fn=getattr(request.app.state, "ocr_fn", None),
+                reserve_ocr=durable_ocr_reserve(session_factory, settings),
             )
         except ExtractionError as error:
             raise_refusal(EXTRACTION_REFUSAL_KEYS[error.reason], "", None, language)
