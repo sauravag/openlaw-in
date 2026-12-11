@@ -80,6 +80,14 @@ networks:
         # `api`'s `OPENLAW_TRUSTED_PROXY_IPS`) together.
         - subnet: 172.31.238.0/24
           ip_range: 172.31.238.128/25
+  # The one network this project shares with anything else: an external
+  # legal workspace reaching `mcp` by container name. Declared here (not
+  # `external: true`) so `docker compose up` creates it; the consuming stack
+  # attaches to it as external. Only `mcp` joins it -- the API, Postgres and
+  # Neo4j stay on `default` and remain unreachable from the other stack.
+  openlaw-mcp-net:
+    name: openlaw-mcp-net
+    driver: bridge
 
 services:
   qdrant:
@@ -367,6 +375,51 @@ services:
       # can take several minutes on a slow connection -- see README.
       start_period: 300s
 
+  # Indian-law retrieval over MCP, for an external legal workspace.
+  # Deliberately its own container rather than a route on `api`: it loads its
+  # own copy of the query embedder, serves a streaming transport, and is the
+  # only service exposed to another stack. Nothing in the citizen-facing
+  # request path depends on it, so it can be stopped without touching the app.
+  mcp:
+    image: openlaw-in-api:local
+    build: .
+    # Fixed name on purpose: the consuming stack addresses this host as
+    # `openlaw-mcp:8001`, and compose's default (`openlaw-in-mcp-1`) would
+    # make that URL wrong.
+    container_name: openlaw-mcp
+    restart: unless-stopped
+    command: ["python", "-m", "openlaw.mcp"]
+    depends_on:
+      qdrant:
+        condition: service_started
+    networks: [default, openlaw-mcp-net]
+    # Bound to loopback only. The consuming stack reaches this by container
+    # name over `openlaw-mcp-net`; the published port is for host-side
+    # testing and the healthcheck, not for the outside world.
+    ports: ["127.0.0.1:8001:8001"]
+    environment:
+      OPENLAW_QDRANT_URL: http://qdrant:6333
+      # Must be the model that embedded the corpus. A mismatched query
+      # embedder raises no error and returns confidently ranked wrong law,
+      # measured at 15% top-1 -- see the README.
+      OPENLAW_QUERY_EMBEDDER_BACKEND: local_nano
+      OPENLAW_MCP_HOST: 0.0.0.0
+      OPENLAW_MCP_PORT: "8001"
+      # Unset means no authentication, which is only defensible on a private
+      # network. Set it in .env and `/mcp` fails closed with 401.
+      OPENLAW_MCP_AUTH_TOKEN: ${OPENLAW_MCP_AUTH_TOKEN:-}
+      # Required by Settings but unused here: this container never builds a
+      # corpus, it only reads the one Qdrant already holds.
+      OPENLAW_VAQUILL_ROOT: /corpus-build-only/vaquill
+      OPENLAW_KANOONGPT_ROOT: /corpus-build-only/kanoongpt
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=5).status == 200 else 1)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      # Long enough for the local embedder to load before the first probe.
+      start_period: 60s
+
   web:
     build:
       context: ./web
@@ -401,7 +454,14 @@ services:
     networks:
       default:
         ipv4_address: 172.31.238.10
-    ports: ["127.0.0.1:3000:3000"]
+    # Host port 3100, not 3000. This is a convenience binding for poking at
+    # Next directly -- the supported way in is the proxy on 8080, and nginx
+    # reaches this container as `web:3000` over the compose network, so the
+    # number here changes nothing inside. It moved off 3000 because another
+    # local stack (the legal workspace this project's MCP server feeds) binds
+    # 3000 for its own frontend and references that exact port in its auth
+    # callback, site URL and API base -- so the cheap side to move is this one.
+    ports: ["127.0.0.1:${OPENLAW_WEB_PORT:-3100}:3000"]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
 
