@@ -112,9 +112,9 @@ export function attachedFromSummary(summary: DocumentSummaryData): AttachedDocum
  * Project a RESTORED document onto the same interface shape.
  *
  * Separate from `attachedFromSummary` because the two server shapes are
- * genuinely different types (`DocumentSummary` carries `conversation_id` and
- * `quota_remaining`; a restored card carries neither), and collapsing them
- * into one loose shape is how a field quietly goes missing. The RESULT is
+ * genuinely different types (`DocumentSummary` carries `conversation_id`; a
+ * restored card does not), and collapsing them into one loose shape is how a
+ * field quietly goes missing. The RESULT is
  * identical, which is the point: a document restored after a reload is
  * indistinguishable on screen from one just uploaded, and carries the same
  * delete control.

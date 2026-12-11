@@ -61,7 +61,6 @@ const leaseSummary: DocumentSummaryData = {
   expires_at: "2026-10-02T00:00:00Z",
   retention_notice:
     "This file is stored encrypted and will be deleted automatically in 24 hours.",
-  quota_remaining: 8,
 };
 
 function pdf(name = "lease.pdf"): File {

@@ -29,7 +29,6 @@ const summary: DocumentSummaryData = {
   conversation_id: 'conv-1',
   expires_at: null,
   retention_notice: 'Stored encrypted; stays until you delete it.',
-  quota_remaining: 9,
 }
 
 const refusalBody = {

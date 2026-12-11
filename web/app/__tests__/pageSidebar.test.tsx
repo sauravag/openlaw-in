@@ -311,7 +311,6 @@ describe("when the sidebar list reloads (Mode B)", () => {
         conversation_id: "conv-new",
         expires_at: "2026-11-17T00:00:00Z",
         retention_notice: "Deleted in 24 hours.",
-        quota_remaining: 8,
       },
     });
     render(<HomePage />);

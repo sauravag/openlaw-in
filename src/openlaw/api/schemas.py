@@ -430,10 +430,11 @@ class DocumentSummary(BaseModel):
     at all and silence about retention is the thing this field exists to
     prevent.
 
-    `quota_remaining` is here for the same reason it is on `AskResponse`: an
-    upload now costs more than one unit (see `openlaw.documents
-    .PAGES_PER_QUOTA_UNIT`), so a client that only ever learned the balance
-    from `/ask` would show a figure that silently jumped.
+    There is deliberately no `quota_remaining`. It was here because an
+    upload used to cost more than one unit, so a client that learned the
+    balance only from `/ask` would show a figure that silently jumped.
+    Uploading is free now, the balance cannot change here, and `/ask`
+    is its single source.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -444,7 +445,6 @@ class DocumentSummary(BaseModel):
     conversation_id: str
     expires_at: str | None = None
     retention_notice: str
-    quota_remaining: int
 
 
 class ConversationTurnCard(BaseModel):

@@ -64,8 +64,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from openlaw.api.refusal import EXTRACTION_REFUSAL_KEYS, raise_refusal
-from openlaw.api.routes import caller_owner, metered_caller
-from openlaw.documents.extract import declared_page_count
+from openlaw.api.routes import caller_owner, free_caller
 from openlaw.api.schemas import (
     ConversationDocumentCard,
     ConversationTurnCard,
@@ -90,7 +89,7 @@ from openlaw.db.conversations import (
 )
 from openlaw.db.models import Document
 from openlaw.answers.history import HistoryTurn
-from openlaw.documents import ALLOWED_CONTENT_TYPES, PAGES_PER_QUOTA_UNIT
+from openlaw.documents import ALLOWED_CONTENT_TYPES
 from openlaw.answers.escalation import detect_crisis
 from openlaw.documents.extract import ExtractionError, parse_excerpt_id
 from openlaw.documents.fence import sanitise
@@ -158,41 +157,8 @@ def _require_uuid(value: str, field: str, language: str | None = None) -> None:
         raise_refusal("not_found", "", None, language)
 
 
-def upload_quota_cost(page_count: int) -> int:
-    """Return what a `page_count`-page upload costs in quota units.
-
-    `max(1, ceil(page_count / PAGES_PER_QUOTA_UNIT))` -- a one-page notice
-    still costs exactly one unit, because the person who most needs this
-    product is uploading one page from a borrowed phone with three free
-    questions, and charging them a worst case would price them out of the
-    feature entirely. A 20-page document costs four, which is the point: it is
-    parsed, crisis-scanned and encrypted page by page, and then re-read into
-    the model's context on every later turn of its conversation.
-    """
-    return max(1, math.ceil(page_count / PAGES_PER_QUOTA_UNIT))
 
 
-def _upfront_cost(data: bytes, content_type: str, settings: Settings) -> int:
-    """Return the units to take BEFORE extraction, which may now cost money.
-
-    The full `upload_quota_cost` wherever the page count can be read from the
-    upload itself, so a scanned document's OCR is paid for before it runs
-    rather than billed once the model calls are already spent.
-
-    One unit in the two cases where charging more would bill for work nobody
-    will do: an upload whose pages cannot be counted ahead of extraction
-    (`.docx`, text, an unparseable PDF -- none of which can reach OCR), and a
-    PDF over `max_document_pages`, which `_require_page_count_within_cap`
-    refuses before extraction reads a page and long before OCR.
-
-    Pricing is unchanged: a one-page notice costs exactly one unit, as it has
-    to for somebody uploading from a borrowed phone with three free
-    questions. Only the moment of charging moves.
-    """
-    declared = declared_page_count(data, content_type)
-    if declared is None or declared > settings.max_document_pages:
-        return 1
-    return upload_quota_cost(declared)
 
 
 def _safe_filename(raw: str | None) -> str:
@@ -356,39 +322,36 @@ def _store_and_summarise(
     language: str | None,
     authorization: str | None,
 ) -> DocumentSummary:
-    """Charge the upload, store it, and describe what was stored.
+    """Store the upload and describe what was stored. Costs no quota.
 
-    **Quota is charged in two stages, and the first one is now the real
-    one.** The brief asks both that an upload cost
-    `max(1, ceil(page_count / PAGES_PER_QUOTA_UNIT))` and that quota be
-    consumed BEFORE extraction. Originally those could not both hold, because
-    the page count did not exist until extraction had run: one unit was taken
-    first -- enough to stop a caller with nothing left buying parsing, crisis
-    scanning and AES-GCM, all of it local work -- and the rest afterwards.
+    **Uploading is free.** Quota meters one thing -- questions -- and this
+    endpoint only rate-limits and identifies.
 
-    OCR made extraction cost money, up to `max_document_pages` model calls,
-    and one unit stopped being enough to front: a caller with a single unit
-    could buy the entire OCR run of a scanned document and be billed for the
-    rest only once it was spent. `_upfront_cost` closes that by reading the
-    page count from the upload itself -- a PDF's page tree, or the one page an
-    image is -- so the pages are priced before anything is paid to read them.
+    It did charge, by page count, in blocks of five pages. Two
+    problems retired that. The first was arithmetic nobody could predict:
+    the balance on screen said "3 left" while meaning "three questions
+    unless you attach something", and no screen told a person a 20-page PDF
+    would cost four until it had. The second was that it taxed the one
+    action this product exists to support. Somebody photographing a notice
+    on a borrowed phone spent a third of an anonymous allowance before
+    asking anything, and was out of questions two turns later.
 
-    The second stage remains for the cases where no count could be read
-    ahead of time (`.docx`, plain text, an unparseable PDF: none of which can
-    reach OCR) and for a count that extraction revises upward. An
-    unaffordable remainder still gets the ordinary help-carrying 429 with
-    nothing stored.
+    The charge also could not be made correct cheaply. Pricing needs the
+    page count BEFORE extraction, because OCR reads a scan page by page at
+    real cost; reading the count ahead of time meant counting with one
+    library and rendering with another, which is a parser differential and a
+    billing bug waiting to happen.
 
-    Pricing did not change. A one-page notice costs exactly one unit, as it
-    must for somebody uploading from a borrowed phone with three free
-    questions; charging the worst case upfront would price that person out of
-    the feature. Only the moment of charging moved.
+    What bounds the work instead is already here and is not a currency: the
+    IP-keyed burst limit (`free_caller`), `max_documents_per_conversation`,
+    `max_document_pages`, and `max_upload_bytes`. A question still costs one
+    unit, and an OCR page costs the operator less than a question does, so
+    metering questions prices the expensive half.
+
+    `DocumentSummary` carries no `quota_remaining` for the same reason: the
+    balance cannot change here, so `/ask` stays its single source.
     """
-    upfront = _upfront_cost(data, content_type, settings)
-    caller = metered_caller(
-        request, settings, session_factory, authorization, "", None, language,
-        cost=upfront,
-    )
+    owner = free_caller(request, settings, session_factory, authorization, language)
     with session_factory() as session:
         try:
             document = store_document(
@@ -409,65 +372,9 @@ def _store_and_summarise(
                 document.expires_at.isoformat() if document.expires_at else None
             ),
             retention_notice=_retention_notice(owner, settings, language),
-            quota_remaining=caller.decision.remaining,
         )
 
-    extra = upload_quota_cost(summary.page_count) - upfront
-    if extra <= 0:
-        return summary
-    return _charge_remaining_pages(
-        request, settings, session_factory, authorization, summary, extra, language
-    )
-
-
-def _charge_remaining_pages(
-    request: Request,
-    settings: Settings,
-    session_factory: Callable,
-    authorization: str | None,
-    summary: DocumentSummary,
-    extra: int,
-    language: str | None,
-) -> DocumentSummary:
-    """Charge a multi-page upload's remaining units, or undo the upload.
-
-    An unaffordable remainder deletes the document before refusing: a stored
-    file the caller was never allowed to keep is both a cost this service did
-    not agree to carry and a retention promise it did not make.
-    """
-    try:
-        caller = metered_caller(
-            request, settings, session_factory, authorization, "", None, language,
-            cost=extra,
-        )
-    except HTTPException:
-        _discard_unaffordable_document(session_factory, summary)
-        raise
-    return summary.model_copy(update={"quota_remaining": caller.decision.remaining})
-
-
-def _discard_unaffordable_document(
-    session_factory: Callable, summary: DocumentSummary
-) -> None:
-    """Delete a document whose remaining quota units could not be paid.
-
-    Never audited as a `"denied"` access: nobody was refused access to
-    anything here, the service is undoing its own partial write. Logged rather
-    than raised on failure -- the caller is already receiving a 429, and
-    turning a cleanup failure into a 500 would replace a response that carries
-    helplines with one that carries a different set of them for no benefit to
-    the person reading it.
-    """
-    try:
-        with session_factory() as session:
-            document = session.get(Document, summary.id)
-            if document is not None:
-                session.delete(document)
-    except Exception:
-        logger.exception(
-            "failed to discard document %s after its quota remainder was "
-            "refused; it may need manual cleanup", summary.id,
-        )
+    return summary
 
 
 @router.delete("/documents/{document_id}", status_code=204)

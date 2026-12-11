@@ -52,7 +52,7 @@ none, are cut at `CHARS_PER_TEXT_PAGE`, and are bounded by
 applies to them (see `page_cap_for`, which is the single place that choice is
 made). Either way `page_count` bounds three things at once -- the page cap,
 the quota charge
-(`max(1, ceil(page_count / PAGES_PER_QUOTA_UNIT))`) and, through
+(nothing any more -- uploading is free) and, through
 `chunk_pages`, how many encrypted excerpt rows one upload can create. It is
 therefore only a real bound if it is a function of extracted VOLUME for
 every content type, and exactly one format gets that for free:
@@ -292,36 +292,6 @@ def scan_for_crisis(
     text = _WHITESPACE_RUN.sub(" ", joiner.join(page.text for page in pages))
     return detect_crisis(text.strip())
 
-
-def declared_page_count(data: bytes, content_type: str) -> int | None:
-    """Return how many pages an upload declares, without extracting any.
-
-    This exists so pages can be PRICED before anything is paid to read them.
-    `openlaw.api.artifacts.upload_quota_cost` has charged by page count since
-    d731b65, but the count only existed after extraction, so the route took
-    one unit up front and the rest afterwards -- safe while extraction was
-    local parsing, and no longer safe now that it can be
-    `max_document_pages` paid model calls of OCR.
-
-    Returns None where there is no count to read ahead of extraction:
-
-    - `.docx` and plain text are paginated by this project's own chunking,
-      not by the file, so their page count is a product of extraction rather
-      than an input to it. Neither can reach OCR, so neither needs one.
-    - A PDF whose structure will not parse. Extraction will refuse it as
-      `corrupt` moments later; guessing a number here would bill for that.
-
-    A PDF's count comes from its page tree and an image is one page by
-    definition, so neither costs a render, a decode, or a model call.
-    """
-    if content_type in _IMAGE_CONTENT_TYPES:
-        return 1
-    if content_type != _PDF_CONTENT_TYPE:
-        return None
-    try:
-        return len(PdfReader(io.BytesIO(data)).pages)
-    except Exception:  # noqa: BLE001 -- unparseable; see the docstring
-        return None
 
 
 def _extract_pdf_pages(data: bytes, settings: Settings) -> tuple[ExtractedPage, ...]:

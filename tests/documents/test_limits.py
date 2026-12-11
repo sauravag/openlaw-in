@@ -9,7 +9,6 @@ from openlaw.documents import (
     MAX_DOCUMENT_EXCERPTS,
     MAX_EXCERPT_CHARS,
     MAX_HISTORY_TURNS,
-    PAGES_PER_QUOTA_UNIT,
 )
 
 
@@ -70,5 +69,14 @@ def test_max_carried_chunks_is_pinned() -> None:
     assert MAX_CARRIED_CHUNKS == 8
 
 
-def test_pages_per_quota_unit_is_pinned() -> None:
-    assert PAGES_PER_QUOTA_UNIT == 5
+def test_there_is_no_per_page_quota_cost_any_more() -> None:
+    """Uploading is free, so no constant prices a page.
+
+    `PAGES_PER_QUOTA_UNIT` was 5. It is gone rather than set to something
+    harmless, because a constant that prices pages invites a caller to
+    charge by them again, and the reason not to is a product decision:
+    quota meters questions, one thing a person can count.
+    """
+    import openlaw.documents as documents
+
+    assert not hasattr(documents, "PAGES_PER_QUOTA_UNIT")

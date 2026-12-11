@@ -27,7 +27,7 @@ from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
 from openlaw.db.models import DocumentAccessLog
-from openlaw.documents import CHARS_PER_TEXT_PAGE, PAGES_PER_QUOTA_UNIT
+from openlaw.documents import CHARS_PER_TEXT_PAGE
 
 from .conftest import (
     NOTICE_TEXT,
@@ -373,15 +373,18 @@ def test_too_many_document_ids_on_ask_is_refused_with_helplines(
 # --- quota ------------------------------------------------------------------
 
 
-def test_a_twenty_page_document_costs_four_quota_units(tmp_path: Path) -> None:
-    """`max(1, ceil(20 / PAGES_PER_QUOTA_UNIT))` -- a 20-page upload is not
-    the same cost as a one-line question.
+def test_a_twenty_page_upload_costs_no_quota_at_all(tmp_path: Path) -> None:
+    """Uploading is free, however many pages it has.
 
-    Built as plain text rather than a PDF on purpose: `text/plain` is now
-    paginated at `CHARS_PER_TEXT_PAGE` (the closed hole below), so the same
-    page cap and the same per-page quota cost apply to every supported type.
+    It used to cost `max(1, ceil(pages / 5))`. Metering two different things
+    made the balance on screen unreadable -- it said "questions left" while
+    meaning "questions left, unless you attach something" -- and taxed the
+    one action this product exists to support.
+
+    Built as plain text rather than a PDF on purpose: `text/plain` is
+    paginated at `CHARS_PER_TEXT_PAGE`, so the page cap applies to every
+    supported type.
     """
-    assert PAGES_PER_QUOTA_UNIT == 5
     settings = api_settings(tmp_path, monthly_quota=10)
     client = build_client(tmp_path, settings=settings)
     twenty_pages = ("eviction notice. " * 8_000)[: 20 * CHARS_PER_TEXT_PAGE]
@@ -390,31 +393,57 @@ def test_a_twenty_page_document_costs_four_quota_units(tmp_path: Path) -> None:
 
     assert response.status_code == 201, response.json()
     assert response.json()["page_count"] == 20
-    assert response.json()["quota_remaining"] == 10 - 4
+    # The balance cannot change here, so the field is gone and `/ask` stays
+    # its single source.
+    assert "quota_remaining" not in response.json()
+    answer = client.post("/ask", json={"question": "what is this?"}, headers=bearer())
+    assert answer.json()["quota_remaining"] == 9, "only the question was charged"
 
 
-def test_a_one_page_upload_still_costs_a_single_quota_unit(tmp_path: Path) -> None:
-    """The frightened person uploading one eviction notice must not be
-    charged the worst case."""
-    settings = api_settings(tmp_path, monthly_quota=10)
-    client = build_client(tmp_path, settings=settings)
+def test_an_exhausted_caller_can_still_upload_but_cannot_ask(tmp_path: Path) -> None:
+    """The point of making uploads free, stated as behaviour.
 
-    response = upload(client, headers=bearer())
-
-    assert response.json()["quota_remaining"] == 9
-
-
-def test_an_upload_refused_for_quota_never_pays_for_extraction(tmp_path: Path) -> None:
-    """Quota is consumed BEFORE extraction: an exhausted caller's upload
-    must not buy parsing, crisis scanning and AES-GCM work for free."""
+    Somebody who has spent their questions can still attach the notice they
+    are frightened about. What they cannot do is ask about it until the month
+    turns or they sign in -- which is a sentence a person can understand,
+    unlike a balance that moved when they attached a file.
+    """
     settings = api_settings(tmp_path, anonymous_quota=0)
     client = build_client(tmp_path, settings=settings)
 
-    response = upload(client)
+    stored = upload(client)
+    asked = client.post("/ask", json={"question": "what does this say?"})
 
-    assert response.status_code == 429
-    _assert_carries_help(response.json())
-    assert _log_rows(tmp_path) == [], "nothing was stored, so nothing was extracted"
+    assert stored.status_code == 201, stored.json()
+    assert asked.status_code == 429
+    _assert_carries_help(asked.json())
+
+
+def test_a_free_upload_is_still_rate_limited(tmp_path: Path) -> None:
+    """Free must not mean unlimited.
+
+    A scanned document is read by the model page by page, so uploads that
+    cost no quota still go through the same IP-keyed burst limit every
+    metered endpoint goes through first
+    (`openlaw.api.routes.free_caller`). Without it, making uploads free
+    would have made OCR unbounded -- which is the one way this
+    simplification could have been a security regression rather than a
+    product improvement.
+    """
+    from openlaw.api.routes import _RATE_LIMIT_MAX_REQUESTS
+
+    # Quota exhausted, so only the burst limit can refuse anything here.
+    client = build_client(tmp_path, settings=api_settings(tmp_path, anonymous_quota=0))
+
+    accepted = 0
+    for _ in range(_RATE_LIMIT_MAX_REQUESTS):
+        assert upload(client).status_code == 201
+        accepted += 1
+    refused = upload(client)
+
+    assert accepted == _RATE_LIMIT_MAX_REQUESTS
+    assert refused.status_code == 429
+    _assert_carries_help(refused.json())
 
 
 def test_a_huge_plain_text_upload_cannot_pass_as_one_page(tmp_path: Path) -> None:
@@ -470,21 +499,25 @@ def _stored_document_ids(tmp_path: Path) -> list[str]:
         return [row.id for row in session.execute(select(Document)).scalars().all()]
 
 
-def test_an_upload_whose_page_remainder_cannot_be_paid_is_undone(
+def test_a_large_upload_is_kept_rather_than_undone_for_quota(
     tmp_path: Path,
 ) -> None:
-    """A 20-page upload costs 4 units. With 2 left, the entry unit is spent on
-    extraction (which really happened) and the stored document is discarded
-    rather than kept for a price the caller was never allowed to pay."""
+    """The two-stage charge is gone, and so is the discard it needed.
+
+    A 20-page upload used to cost 4 units, so a caller with 2 left spent one
+    on extraction and had the stored document deleted again -- work really
+    done, nothing kept, and a balance that moved for a file they no longer
+    had. Nothing about an upload can refuse it for quota now, so there is
+    nothing to undo.
+    """
     settings = api_settings(tmp_path, monthly_quota=2)
     client = build_client(tmp_path, settings=settings)
     twenty_pages = ("eviction notice. " * 8_000)[: 20 * CHARS_PER_TEXT_PAGE]
 
     response = upload(client, content=twenty_pages.encode(), headers=bearer())
 
-    assert response.status_code == 429
-    _assert_carries_help(response.json())
-    assert _stored_document_ids(tmp_path) == []
+    assert response.status_code == 201, response.json()
+    assert _stored_document_ids(tmp_path) == [response.json()["id"]]
 
 
 def test_a_conversation_that_vanishes_mid_upload_is_a_404_not_a_500(
