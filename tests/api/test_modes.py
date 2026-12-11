@@ -78,6 +78,12 @@ ROUTE_SURFACE = [
     ("GET", "/conversations", False, True),
     ("GET", "/conversations/does-not-exist", True, True),
     ("DELETE", "/conversations/does-not-exist", True, True),
+    # A user's own OpenRouter key and their free-question count: accounts
+    # only. Mode A has no accounts to hold a key against.
+    ("GET", "/account/model-access", False, True),
+    ("GET", "/models/openrouter", False, True),
+    ("PUT", "/account/openrouter-key", False, True),
+    ("DELETE", "/account/openrouter-key", False, True),
 ]
 
 
@@ -159,7 +165,7 @@ def test_quota_cannot_be_enabled_without_accounts() -> None:
 def test_mode_a_checks_no_quota_however_small_the_allowance(
     client_for, tmp_path: Path
 ) -> None:
-    client = client_for("a", anonymous_quota=0, monthly_quota=0)
+    client = client_for("a", anonymous_quota=0, free_questions=0)
 
     # Past the burst cap too: nothing in Mode A limits a caller.
     statuses = {

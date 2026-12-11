@@ -580,6 +580,11 @@ class QuotaExceeded(BaseModel):
     helplines: tuple[Helpline, ...] = ()
     quota_reset_at: str | None = None
     signup_url: str | None = None
+    #: Set when the remedy lives in Settings: free questions spent, or the
+    #: user's own OpenRouter key rejected, out of credit, or on a busy model.
+    #: A path on this site, so the client links to it rather than inferring
+    #: a fix from a status code.
+    settings_url: str | None = None
 
 
 def render_claim_answer(claims: tuple[Claim, ...], language: str) -> str:

@@ -1,7 +1,7 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import HomePage from "../page";
+import HomePage from "@/components/HomeApp";
 import { askQuestion, readConversation, uploadDocument } from "@/lib/api";
 import { fetchSidebarPage } from "@/lib/sidebarConversations";
 import { SIDE_PANE_ID } from "@/components/SidePane";

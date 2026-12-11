@@ -89,6 +89,7 @@ import math
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Any
 from datetime import UTC, date, datetime
 
 import httpx
@@ -98,6 +99,8 @@ from sqlalchemy import text
 
 from openlaw.answers.generate import persist_answer_events
 from openlaw.api.auth import AuthError, decode_token, extract_bearer, upsert_user
+from openlaw.accounts.provider_keys import StoredKey, load_provider_key
+from openlaw.answers.byok import ProviderKeyError, build_user_llm
 from openlaw.api.refusal import crisis_extras, refusal_detail
 from openlaw.api.schemas import AskRequest, AskResponse, QuotaExceeded, to_response
 from openlaw.config import Settings
@@ -109,6 +112,7 @@ from openlaw.db.quota import (
     consume_quota,
     current_period,
     next_period_start,
+    period_for,
 )
 from openlaw.index.upsert import SC_COLLECTION
 from openlaw.retrieval.search import ACTS_INDIA_V1
@@ -333,22 +337,97 @@ def _raise_quota_exceeded(
     `signup_url` gives both refusal types a concrete next step.
     """
     footer, crisis, helplines = crisis_extras(question, state, language)
-    reset_date = next_period_start()
+    # A lifetime allowance does not come back, so it gets no reset date and
+    # no Retry-After: promising a date it cannot keep would send somebody
+    # back on the first of the month to the same refusal. An anonymous
+    # caller's allowance is still monthly (see `_anonymous_decision`).
+    renews = signup_required or settings.quota_period == "monthly"
+    reset_date = next_period_start() if renews else None
+    detail_key = "quota_exceeded" if renews else "free_questions_used"
     body = QuotaExceeded(
-        detail=refusal_detail("quota_exceeded", language),
+        detail=refusal_detail(detail_key, language),
         quota_remaining=0,
         signup_required=signup_required and settings.auth_enabled,
         escalation_footer=footer,
         crisis_response=crisis,
         helplines=helplines,
-        quota_reset_at=reset_date.isoformat(),
+        quota_reset_at=reset_date.isoformat() if reset_date else None,
         signup_url=_signup_url(settings),
+        # A spent lifetime allowance is fixed in Settings, by adding a key.
+        settings_url=None if renews else SETTINGS_PATH,
     )
     raise HTTPException(
         status_code=429,
         detail=_refusal_body(body, settings),
-        headers={"Retry-After": str(_seconds_until(reset_date))},
+        headers=(
+            {"Retry-After": str(_seconds_until(reset_date))} if reset_date else None
+        ),
     )
+
+
+#: Where a user adds or fixes their own OpenRouter key (the web app's page).
+SETTINGS_PATH = "/settings"
+
+
+#: Each failure of the user's own key, mapped to its message and status.
+#: 402 for the two that are about their account (a 401 here would read as
+#: "sign in", which they already have); 429 for a busy free model, which is
+#: a wait-and-retry.
+_PROVIDER_KEY_REFUSALS: dict[str, tuple[str, int]] = {
+    "rejected": ("provider_key_rejected", 402),
+    "no_credit": ("provider_key_no_credit", 402),
+    "rate_limited": ("provider_model_rate_limited", 429),
+}
+
+
+def _raise_provider_key_refusal(
+    kind: str, question: str, state: str | None, language: str | None,
+    settings: Settings,
+) -> None:
+    """Refuse a question whose own-key call failed, saying whose it was.
+
+    Carries the crisis check like every refusal: somebody in danger whose
+    OpenRouter balance ran out is still pointed at a helpline.
+    """
+    key, status = _PROVIDER_KEY_REFUSALS.get(kind, ("provider_key_rejected", 402))
+    footer, crisis, helplines = crisis_extras(question, state, language)
+    body = QuotaExceeded(
+        detail=refusal_detail(key, language),
+        quota_remaining=0,
+        signup_required=False,
+        escalation_footer=footer,
+        crisis_response=crisis,
+        helplines=helplines,
+        quota_reset_at=None,
+        signup_url=None,
+        settings_url=SETTINGS_PATH,
+    )
+    raise HTTPException(status_code=status, detail=_refusal_body(body, settings))
+
+
+def _raise_signin_required(
+    question: str, state: str | None, language: str | None, settings: Settings
+) -> None:
+    """Refuse a signed-out caller where sign-in is required, with help attached.
+
+    401, not 429: nothing has been used up, the caller simply is not
+    somebody yet. The body has the quota refusal's shape on purpose so a
+    client renders one kind of refusal, and it runs `crisis_extras` first --
+    the free regex check -- because a person in danger who has not signed up
+    must be pointed at a helpline, never only at a sign-up form.
+    """
+    footer, crisis, helplines = crisis_extras(question, state, language)
+    body = QuotaExceeded(
+        detail=refusal_detail("signin_required", language),
+        quota_remaining=0,
+        signup_required=True,
+        escalation_footer=footer,
+        crisis_response=crisis,
+        helplines=helplines,
+        quota_reset_at=None,
+        signup_url=_signup_url(settings),
+    )
+    raise HTTPException(status_code=401, detail=_refusal_body(body, settings))
 
 
 def _bearer_honoured(settings: Settings) -> bool:
@@ -401,9 +480,10 @@ def _authenticated_decision(
             decision = consume_quota(
                 session,
                 user.id,
-                limit=settings.monthly_quota,
+                limit=settings.free_questions,
                 enabled=settings.quota_enabled,
                 cost=cost,
+                period=period_for(settings.quota_period),
             )
             return decision, user.id
     except AuthError as error:
@@ -585,6 +665,11 @@ class MeteredCaller:
     owner: Owner
     decision: QuotaDecision
     signup_required: bool
+    #: Set only when the free allowance is spent and the user has their own
+    #: OpenRouter key on file: this question runs on it, and costs the
+    #: operator nothing. None means the operator pays (or the request was
+    #: refused before it got here).
+    provider_key: StoredKey | None = None
 
 
 def caller_owner(
@@ -643,7 +728,14 @@ def free_caller(
         _check_rate_limit(
             request, _client_key(request, settings), "", None, language, settings
         )
-    return caller_owner(request, settings, session_factory, authorization)
+    owner = caller_owner(request, settings, session_factory, authorization)
+    # Sign-in-only deployments refuse an anonymous upload outright: it costs
+    # storage and, for a scan, OCR, and is no use to somebody who cannot then
+    # ask about it. A token that failed to verify lands here too, because
+    # `caller_owner` falls back to the anonymous identity rather than raising.
+    if settings.require_signin and owner.user_id is None:
+        _raise_signin_required("", None, language, settings)
+    return owner
 
 
 
@@ -677,6 +769,8 @@ def metered_caller(
         session_factory, settings, authorization, cost
     )
     if authenticated is None:
+        if settings.require_signin:
+            _raise_signin_required(question, state, language, settings)
         anon_token = _anon_token(request, settings)
         return _refuse_or_return(
             MeteredCaller(
@@ -687,14 +781,34 @@ def metered_caller(
             question, state, language, settings,
         )
     decision, user_id = authenticated
+    owner = Owner(user_id=user_id, anon_token=None)
+    # Free questions first, always: the stored key is consulted only once
+    # the allowance has refused, so having a key never spends money the
+    # operator was offering for free.
+    if not decision.allowed:
+        stored = _stored_provider_key(session_factory, settings, user_id)
+        if stored is not None:
+            return MeteredCaller(
+                owner=owner, decision=decision, signup_required=False,
+                provider_key=stored,
+            )
     return _refuse_or_return(
-        MeteredCaller(
-            owner=Owner(user_id=user_id, anon_token=None),
-            decision=decision,
-            signup_required=False,
-        ),
+        MeteredCaller(owner=owner, decision=decision, signup_required=False),
         question, state, language, settings,
     )
+
+
+def _stored_provider_key(
+    session_factory: Callable, settings: Settings, user_id: str
+) -> StoredKey | None:
+    """The user's own OpenRouter key, or None if they have none (or it will
+    not decrypt -- either way they are asked to add one)."""
+    if not settings.document_encryption_key:
+        # The key is encrypted with the documents keyring; with none
+        # configured nothing could have been stored.
+        return None
+    with session_factory() as session:
+        return load_provider_key(session, user_id, settings)
 
 
 def _refuse_or_return(
@@ -757,14 +871,29 @@ def ask(
         session_factory, settings, caller.owner, body.conversation_id,
         documents, body.question, body.state, body.language,
     )
-    localised = answer_fn(
-        body.question,
-        body.language,
-        body.state,
-        history=turn.history,
-        document_excerpts=turn.document_excerpts,
-        document_crisis_kinds=turn.document_crisis_kinds,
-    )
+    # `llm` is passed only for a question on the user's own key, so every
+    # existing answer function keeps its exact signature for the free path.
+    extra: dict[str, Any] = {}
+    if caller.provider_key is not None:
+        extra["llm"] = build_user_llm(
+            caller.provider_key.api_key,
+            caller.provider_key.model,
+            caller.provider_key.supports_reasoning,
+        )
+    try:
+        localised = answer_fn(
+            body.question,
+            body.language,
+            body.state,
+            history=turn.history,
+            document_excerpts=turn.document_excerpts,
+            document_crisis_kinds=turn.document_crisis_kinds,
+            **extra,
+        )
+    except ProviderKeyError as error:
+        _raise_provider_key_refusal(
+            error.kind, body.question, body.state, body.language, settings
+        )
     persist_answer_events(localised, settings)
     persist_turn(
         session_factory, caller.owner, turn.conversation_id, body.question, localised

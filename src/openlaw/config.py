@@ -3,7 +3,7 @@
 import json
 from functools import lru_cache
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import AliasChoices, Field, ValidationInfo, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
@@ -203,10 +203,31 @@ class Settings(BaseSettings):
     # invites.
     ocr_pages_per_month_per_owner: int = 300
 
-    # Questions per calendar month, and the only thing quota meters: an
-    # upload is free (`openlaw.api.artifacts.upload_document`), so this
-    # number means what the UI calls it -- "Free questions left".
-    monthly_quota: int = 30
+    # Free questions a signed-in user gets on the operator's key, and the
+    # only thing quota meters: an upload is free
+    # (`openlaw.api.artifacts.upload_document`), so this number means what
+    # the UI calls it -- "Free questions left".
+    #
+    # Once, not monthly, by default (`quota_period`). Mode B is a public
+    # deployment where every question past these is paid for by the person
+    # asking it, on their own OpenRouter key, so a renewing allowance would
+    # be the operator funding strangers indefinitely. Formerly
+    # `monthly_quota` (30 a month); renamed because a field called "monthly"
+    # holding a lifetime allowance would mislead the next person to read it.
+    free_questions: int = 10
+    # `lifetime`: one bucket that never renews. `monthly`: the allowance
+    # comes back on the first of each month, for an operator who chooses to
+    # fund that. Only these two -- a refusal reports a reset date for
+    # `monthly` and none for `lifetime`, and anything else would have no
+    # honest answer to "when does it come back?".
+    quota_period: Literal["lifetime", "monthly"] = "lifetime"
+    # Whether a visitor must sign in before asking or uploading anything.
+    # Unset follows `auth_enabled`, so Mode B is sign-in-only by default --
+    # the public site shows a landing page and nothing that costs money to
+    # somebody who has not signed up. Kept as its own setting rather than
+    # implied by a zero anonymous quota, so turning the quota off can never
+    # quietly open the app to anonymous visitors.
+    require_signin: bool = Field(default=None, validate_default=True)  # type: ignore[assignment]
     # Raised from 3. A person photographing a notice used to spend one unit
     # on the upload and was out of questions two turns later, which ended
     # the exact journey this product exists for. Five leaves room to read a
@@ -429,6 +450,26 @@ class Settings(BaseSettings):
                 "set OPENLAW_QUOTA_ENABLED=false (open-source mode, no limits) "
                 "or set OPENLAW_AUTH_ENABLED=true (and the frontend's "
                 "NEXT_PUBLIC_OPENLAW_AUTH_ENABLED=true)."
+            )
+        return value
+
+    @field_validator("require_signin", mode="before")
+    @classmethod
+    def _default_signin_to_auth_mode(cls, value: object, info: ValidationInfo) -> object:
+        """Unset follows the auth mode: Mode B requires sign-in by default."""
+        if value is None or value == "":
+            return bool(info.data.get("auth_enabled", False))
+        return value
+
+    @field_validator("require_signin", mode="after")
+    @classmethod
+    def _signin_needs_auth(cls, value: bool, info: ValidationInfo) -> bool:
+        """Requiring sign-in with no sign-in would lock every visitor out."""
+        if value and not info.data.get("auth_enabled", False):
+            raise ValueError(
+                "OPENLAW_REQUIRE_SIGNIN=true requires OPENLAW_AUTH_ENABLED=true: "
+                "with sign-in off nobody could ever sign in, so every question "
+                "would be refused."
             )
         return value
 

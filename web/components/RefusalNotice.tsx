@@ -42,6 +42,17 @@ interface RefusalNoticeProps {
  * because "we could not answer" is not itself an emergency, while what the
  * person asked about might be.
  */
+/**
+ * A path on this site, and nothing else. `settings_url` arrives in a
+ * response body, so it is rendered as a link only when it is plainly local:
+ * a leading single slash. `javascript:`, `https://elsewhere` and the
+ * protocol-relative `//elsewhere` all fail, so a tampered or misconfigured
+ * body cannot turn a "fix it in Settings" button into a way off-site.
+ */
+function isSameSitePath(url: string | null | undefined): url is string {
+  return typeof url === 'string' && url.startsWith('/') && !url.startsWith('//')
+}
+
 export default function RefusalNotice({
   data,
   language,
@@ -80,6 +91,15 @@ export default function RefusalNotice({
             className="inline-flex min-h-12 items-center justify-center self-start rounded-lg border-2 border-brand px-4 py-2 font-semibold text-brand no-underline hover:bg-brand-soft"
           >
             {strings.signupCta}
+          </a>
+        )}
+
+        {isSameSitePath(data.settings_url) && (
+          <a
+            href={data.settings_url}
+            className="inline-flex min-h-12 items-center justify-center self-start rounded-lg border-2 border-brand px-4 py-2 font-semibold text-brand no-underline hover:bg-brand-soft"
+          >
+            {strings.settingsCta}
           </a>
         )}
       </div>

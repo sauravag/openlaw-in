@@ -1141,12 +1141,15 @@ used to override the compose default for every self-hoster).
 - **Mode A (`OPENLAW_AUTH_ENABLED=false`):** no quota exists. Setting
   `OPENLAW_QUOTA_ENABLED=true` is a startup error (quoted under
   [Mode A is local-only](#mode-a-is-local-only-never-expose-it-publicly)).
-- **Mode B (`OPENLAW_AUTH_ENABLED=true`):** quota defaults on, at
-  `OPENLAW_ANONYMOUS_QUOTA` (3) questions for anonymous visitors and
-  `OPENLAW_MONTHLY_QUOTA` (30) per month once signed in. Set
-  `OPENLAW_QUOTA_ENABLED=false` explicitly if you run logins internally and
-  want no caps. A legal-aid body running a public instance should keep it on,
-  because it is the only spend cap this project has.
+- **Mode B (`OPENLAW_AUTH_ENABLED=true`):** sign-in is required to ask or
+  upload (`OPENLAW_REQUIRE_SIGNIN`, which follows auth). Each signed-in user
+  gets `OPENLAW_FREE_QUESTIONS` (10) questions on your key, **once**
+  (`OPENLAW_QUOTA_PERIOD=lifetime`); after that they add their own
+  OpenRouter key and every further question is billed to them. Set
+  `OPENLAW_QUOTA_PERIOD=monthly` if you choose to fund a renewing
+  allowance. Set `OPENLAW_QUOTA_ENABLED=false` explicitly only if you run
+  logins internally and want no caps -- on a public instance the free
+  allowance is the only thing standing between strangers and your bill.
 
 **This is legal information, not legal advice.** Every answer carries this
 notice and routes to DLSA/NALSA for anything beyond what a citation can
@@ -1201,12 +1204,13 @@ person deletes them. Never commit any value below and never print them.
    | `OPENLAW_COOKIE_SECURE` | `api` and `web` | **Must be `true`** for any public deployment behind HTTPS. The compose default is `false`, for local plain HTTP. |
    | `OPENLAW_SUPABASE_SERVICE_ROLE_KEY` | `api` only, optional | Lets account deletion also remove the Supabase identity. Without it local data is still erased and you delete the identity from the dashboard. It bypasses every row-level policy: never give it to `web`. |
 
-   **Quota turns on with auth.** Leave `OPENLAW_QUOTA_ENABLED` unset: it
-   follows `OPENLAW_AUTH_ENABLED` (both in `docker-compose.yml` and in the
-   code), giving 3 anonymous and 30 signed-in questions per month. To confirm
-   the quota is on, ask more than `OPENLAW_ANONYMOUS_QUOTA` questions
-   anonymously from one browser; the next one must come back as HTTP 429
-   with a `signup_url`. If it never does, quota is off.
+   **Sign-in and quota turn on with auth.** Leave `OPENLAW_QUOTA_ENABLED`
+   and `OPENLAW_REQUIRE_SIGNIN` unset: both follow `OPENLAW_AUTH_ENABLED`
+   (in `docker-compose.yml` and in the code). To confirm, ask a question
+   while signed out: it must come back as HTTP **401** with
+   `signup_required: true`. Then sign in and ask more than
+   `OPENLAW_FREE_QUESTIONS`; the next one must be HTTP 429 with no
+   `quota_reset_at`. If the first never refuses, sign-in is not required.
 
    **What that check does not prove.** The anonymous allowance is counted
    per cookie (`openlaw_anon_id`), and the API mints a fresh cookie for any

@@ -123,3 +123,44 @@ describe('RefusalNotice', () => {
     expect(screen.getByText('अगली बार कब मिलेगा')).toBeInTheDocument()
   })
 })
+
+describe('settings link', () => {
+  const spent: RefusalData = {
+    detail: 'You have used your free questions. Add your own OpenRouter key in Settings to keep asking.',
+    quota_remaining: 0,
+    signup_required: false,
+    escalation_footer: 'Call NALSA free legal aid: 15100.',
+    crisis_response: null,
+    helplines: [{ number: '15100', label: 'Free legal aid (NALSA)' }],
+    quota_reset_at: null,
+    signup_url: null,
+    settings_url: '/settings',
+  }
+
+  it('links to Settings when that is where the fix is', () => {
+    render(<RefusalNotice data={spent} language="en" />)
+
+    expect(screen.getByRole('link', { name: 'Open Settings' })).toHaveAttribute('href', '/settings')
+  })
+
+  it('shows no reset date for an allowance that does not come back', () => {
+    render(<RefusalNotice data={spent} language="en" />)
+
+    expect(screen.queryByText(/Resets/i)).toBeNull()
+  })
+
+  it.each(['javascript:alert(1)', 'https://evil.example/settings', '//evil.example/settings'])(
+    'never renders a settings link off-site (%s)',
+    (url) => {
+      render(<RefusalNotice data={{ ...spent, settings_url: url }} language="en" />)
+
+      expect(screen.queryByRole('link', { name: 'Open Settings' })).toBeNull()
+    },
+  )
+
+  it('renders in Hindi', () => {
+    render(<RefusalNotice data={spent} language="hi" />)
+
+    expect(screen.getByRole('link', { name: 'सेटिंग्स खोलें' })).toBeInTheDocument()
+  })
+})

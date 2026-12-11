@@ -62,6 +62,23 @@ def current_period(today: date | None = None) -> date:
     return date(reference.year, reference.month, 1)
 
 
+#: The single bucket a lifetime allowance lives in. Any fixed date would do;
+#: this one cannot be mistaken for a real month a monthly allowance was
+#: counted in, so the two kinds of row can never be confused.
+LIFETIME_PERIOD = date(1970, 1, 1)
+
+
+def period_for(kind: str, today: date | None = None) -> date:
+    """Return the bucket `today`'s usage counts against.
+
+    `lifetime` is one fixed bucket, so a question asked in January is still
+    spent in June. `monthly` is the first of `today`'s month, as before.
+    """
+    if kind == "lifetime":
+        return LIFETIME_PERIOD
+    return current_period(today)
+
+
 def next_period_start(today: date | None = None) -> date:
     """Return the first day of the month AFTER `today`'s.
 
@@ -155,6 +172,7 @@ def consume_quota(
     enabled: bool,
     today: date | None = None,
     cost: int = 1,
+    period: date | None = None,
 ) -> QuotaDecision:
     """Consume `cost` units from `user_id`'s allowance for the current month.
 
@@ -176,7 +194,9 @@ def consume_quota(
     if not enabled:
         return QuotaDecision(allowed=True, used=0, limit=limit)
 
-    period = current_period(today)
+    # The caller says which bucket (`period_for`); the default keeps the
+    # original monthly behaviour for callers that predate lifetime periods.
+    period = period if period is not None else current_period(today)
     _ensure_usage_row(session, user_id, period)
 
     result = session.execute(
@@ -198,3 +218,23 @@ def consume_quota(
 
     session.commit()
     return QuotaDecision(allowed=True, used=row[0], limit=limit)
+
+
+def remaining_quota(
+    session: Session, user_id: str, limit: int, enabled: bool, period: date
+) -> int:
+    """Return how many of `limit` units `user_id` has left, spending none.
+
+    For the settings page's "free questions left". Read-only, so viewing the
+    page never costs a question; a user with no usage row yet has the whole
+    allowance. With quota disabled every question is free, and `limit` is
+    reported as the honest answer to "how many do I have".
+    """
+    if not enabled:
+        return limit
+    used = session.execute(
+        select(QuotaUsage.questions_used).where(
+            QuotaUsage.user_id == user_id, QuotaUsage.period_month == period
+        )
+    ).scalar_one_or_none()
+    return max(limit - (used or 0), 0)

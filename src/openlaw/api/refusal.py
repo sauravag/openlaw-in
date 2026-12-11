@@ -163,6 +163,80 @@ _REFUSAL_DETAIL: dict[str, dict[str, str]] = {
         "en": "Free allowance used for this period.",
         "hi": "इस अवधि के लिए मुफ़्त उपयोग सीमा समाप्त हो चुकी है।",
     },
+    # A lifetime allowance has no "period" to wait out, so it gets its own
+    # sentence, and that sentence names the one thing that works: the
+    # person's own key, which costs the operator nothing.
+    "free_questions_used": {
+        "en": (
+            "You have used your free questions. Add your own OpenRouter key "
+            "in Settings to keep asking -- free and low-cost models are available."
+        ),
+        "hi": (
+            "आपके मुफ़्त सवाल पूरे हो गए हैं। सवाल पूछते रहने के लिए सेटिंग्स में अपनी "
+            "OpenRouter कुंजी जोड़ें -- मुफ़्त और कम कीमत वाले मॉडल उपलब्ध हैं।"
+        ),
+    },
+    # Mode B shows signed-out visitors a landing page. A question that still
+    # arrives (an old tab, a direct API call) gets this, plus the crisis
+    # check every refusal runs.
+    "signin_required": {
+        "en": "Sign up or sign in to ask a question. It is free.",
+        "hi": "सवाल पूछने के लिए साइन अप या साइन इन करें। यह मुफ़्त है।",
+    },
+    # The user's own OpenRouter key failed. Each names what is wrong and
+    # where to fix it, because the alternative -- a generic error -- reads
+    # as OpenLaw being broken when the problem is in their account.
+    "provider_key_rejected": {
+        "en": (
+            "OpenRouter did not accept your key. It may have been revoked. "
+            "Update it in Settings."
+        ),
+        "hi": (
+            "OpenRouter ने आपकी कुंजी स्वीकार नहीं की। हो सकता है वह रद्द कर दी गई हो। "
+            "सेटिंग्स में उसे अपडेट करें।"
+        ),
+    },
+    "provider_key_no_credit": {
+        "en": (
+            "Your OpenRouter account is out of credit. Add credit on "
+            "OpenRouter, or choose a free model in Settings."
+        ),
+        "hi": (
+            "आपके OpenRouter खाते में क्रेडिट खत्म हो गया है। OpenRouter पर क्रेडिट जोड़ें, "
+            "या सेटिंग्स में कोई मुफ़्त मॉडल चुनें।"
+        ),
+    },
+    "provider_model_rate_limited": {
+        "en": (
+            "Your chosen model is busy on OpenRouter right now -- free models "
+            "are rate-limited. Wait a minute, or choose another model in Settings."
+        ),
+        "hi": (
+            "आपका चुना हुआ मॉडल अभी OpenRouter पर व्यस्त है -- मुफ़्त मॉडलों की सीमा होती है। "
+            "एक मिनट रुकें, या सेटिंग्स में दूसरा मॉडल चुनें।"
+        ),
+    },
+    # Settings: saving an OpenRouter key.
+    "model_not_offered": {
+        "en": "Choose a model from the list. Only those can give OpenLaw the structured answers it needs.",
+        "hi": "सूची में से कोई मॉडल चुनें। केवल वही OpenLaw को ज़रूरी संरचित उत्तर दे सकते हैं।",
+    },
+    "provider_key_invalid": {
+        "en": "OpenRouter did not accept that key. Check you copied all of it.",
+        "hi": "OpenRouter ने वह कुंजी स्वीकार नहीं की। जाँच लें कि आपने पूरी कुंजी कॉपी की है।",
+    },
+    "provider_key_unverifiable": {
+        "en": "We could not reach OpenRouter to check your key. Please try again in a minute.",
+        "hi": "आपकी कुंजी जाँचने के लिए हम OpenRouter तक नहीं पहुँच सके। कृपया एक मिनट बाद फिर कोशिश करें।",
+    },
+    "model_catalogue_unavailable": {
+        "en": "We could not load OpenRouter's model list. Please try again in a minute.",
+        "hi": "हम OpenRouter की मॉडल सूची लोड नहीं कर सके। कृपया एक मिनट बाद फिर कोशिश करें।",
+    },
+    "key_storage_unavailable": {
+        "en": "Saving your own key is not set up on this server.",
+        "hi": "इस सर्वर पर अपनी कुंजी सहेजने की सुविधा सेट नहीं है।",
+    },
     "rate_limited": {
         "en": "Too many requests. Please wait a moment and try again.",
         "hi": "बहुत अधिक अनुरोध भेजे गए हैं। कृपया थोड़ी देर बाद फिर से प्रयास करें।",
@@ -426,6 +500,14 @@ _REFUSAL_DETAIL: dict[str, dict[str, str]] = {
 #: refusal means adding both halves in one place, and `raise_refusal` can
 #: never be called with a key that has no status.
 REFUSAL_STATUS: dict[str, int] = {
+    "model_not_offered": 422,
+    "provider_key_invalid": 422,
+    # 503s: nothing is wrong with what the person sent; something upstream
+    # or in this server's configuration is unavailable.
+    "provider_key_unverifiable": 503,
+    "model_catalogue_unavailable": 503,
+    "key_storage_unavailable": 503,
+    "signin_required": 401,
     "upload_too_large": 413,
     "upload_unsupported_type": 422,
     "upload_too_many_pages": 422,

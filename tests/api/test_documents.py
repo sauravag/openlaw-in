@@ -385,7 +385,7 @@ def test_a_twenty_page_upload_costs_no_quota_at_all(tmp_path: Path) -> None:
     paginated at `CHARS_PER_TEXT_PAGE`, so the page cap applies to every
     supported type.
     """
-    settings = api_settings(tmp_path, monthly_quota=10)
+    settings = api_settings(tmp_path, free_questions=10)
     client = build_client(tmp_path, settings=settings)
     twenty_pages = ("eviction notice. " * 8_000)[: 20 * CHARS_PER_TEXT_PAGE]
 
@@ -510,7 +510,7 @@ def test_a_large_upload_is_kept_rather_than_undone_for_quota(
     had. Nothing about an upload can refuse it for quota now, so there is
     nothing to undo.
     """
-    settings = api_settings(tmp_path, monthly_quota=2)
+    settings = api_settings(tmp_path, free_questions=2)
     client = build_client(tmp_path, settings=settings)
     twenty_pages = ("eviction notice. " * 8_000)[: 20 * CHARS_PER_TEXT_PAGE]
 

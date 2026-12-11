@@ -59,8 +59,13 @@ def api_settings(tmp_path: Path, **overrides: object) -> Settings:
         "database_url": f"sqlite:///{tmp_path / 'openlaw.sqlite'}",
         "auth_enabled": True,
         "quota_enabled": True,
+        # Opt-outs, not defaults: these suites exercise the anonymous
+        # identity and the renewing allowance, both still supported.
+        # Mode B\'s real defaults are pinned in test_mode_b_signin.py.
+        "require_signin": False,
+        "quota_period": "monthly",
         "anonymous_quota": 10,
-        "monthly_quota": 10,
+        "free_questions": 10,
         "supabase_jwt_secret": JWT_SECRET,
         # See `tests/api/test_routes.py::_settings` -- TestClient speaks
         # plain HTTP, so a `Secure` cookie would never round-trip.
@@ -153,9 +158,11 @@ class RecordingAnswerFn:
         history: tuple = (),
         document_excerpts: tuple = (),
         document_crisis_kinds: tuple[str | None, ...] = (),
+        llm: object = None,
     ) -> LocalisedAnswer:
         self.calls.append(
             {
+                "llm": llm,
                 "question": question,
                 "language": language,
                 "state": state,

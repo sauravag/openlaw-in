@@ -103,3 +103,31 @@ def test_an_already_signed_in_person_is_unaffected() -> None:
     again = upsert_user(session, _identity())
 
     assert again.id == _SUBJECT
+
+
+def test_deleting_an_account_deletes_its_openrouter_key() -> None:
+    """A key is a credential to somebody's money; it must not outlive them."""
+    import base64
+
+    from sqlalchemy import create_engine, select
+    from sqlalchemy.orm import Session
+
+    from openlaw.accounts.delete import delete_account
+    from openlaw.accounts.provider_keys import save_provider_key
+    from openlaw.config import Settings
+    from openlaw.db.models import Base, User, UserProviderKey
+
+    settings = Settings(
+        vaquill_root="/tmp/v", kanoongpt_root="/tmp/k",
+        document_encryption_key=base64.b64encode(b"1" * 32).decode(),
+    )
+    engine = create_engine("sqlite://")
+    Base.metadata.create_all(engine)
+    with Session(engine) as session:
+        session.add(User(id="u1", email="a@x.in"))
+        session.commit()
+        save_provider_key(session, "u1", "sk-or-v1-" + "a" * 60, "m", settings)
+
+        delete_account(session, "u1")
+
+        assert session.execute(select(UserProviderKey)).scalars().all() == []

@@ -174,6 +174,9 @@ export interface RefusalData {
   signup_required?: boolean
   quota_reset_at?: string | null
   signup_url?: string | null
+  /** Where the remedy lives: free questions spent, or the person's own
+   * OpenRouter key rejected, out of credit, or on a busy model. */
+  settings_url?: string | null
 }
 
 /**

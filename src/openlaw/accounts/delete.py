@@ -38,6 +38,7 @@ from sqlalchemy.orm import Session
 from openlaw.db.conversations import Owner, owner_clause
 from openlaw.db.models import (
     DeletedAccount,
+    UserProviderKey,
     Conversation,
     Document,
     DocumentAccessLog,
@@ -147,6 +148,9 @@ def delete_account(
         conversations_deleted += conversations
         messages_deleted += messages
     session.execute(delete(QuotaUsage).where(QuotaUsage.user_id == user_id))
+    # The user's own OpenRouter key is a credential to their money, so it
+    # goes with the account rather than waiting on a cascade.
+    session.execute(delete(UserProviderKey).where(UserProviderKey.user_id == user_id))
     session.execute(delete(User).where(User.id == user_id))
     # Tombstone the subject so a token that is still valid cannot recreate
     # the account it was just told was erased (finding 3.5). Merged rather

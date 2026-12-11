@@ -60,8 +60,13 @@ def _settings(**overrides: object) -> Settings:
         "database_url": "sqlite://",
         "auth_enabled": True,
         "quota_enabled": True,
+        # Opt-outs, not defaults: these suites exercise the anonymous
+        # identity and the renewing allowance, both still supported.
+        # Mode B\'s real defaults are pinned in test_mode_b_signin.py.
+        "require_signin": False,
+        "quota_period": "monthly",
         "anonymous_quota": 3,
-        "monthly_quota": 2,
+        "free_questions": 2,
         "supabase_jwt_secret": JWT_SECRET,
         # TestClient talks plain HTTP ("http://testserver"); a `Secure`
         # cookie (the production default -- see `Settings.cookie_secure`)
@@ -514,7 +519,7 @@ def test_invalid_bearer_token_falls_back_to_the_anonymous_allowance() -> None:
         headers={"Authorization": "Bearer not-a-real-token"},
     )
     assert response.status_code == 200
-    # 2, not 1 (monthly_quota - 1) -- proves the anonymous allowance was
+    # 2, not 1 (free_questions - 1) -- proves the anonymous allowance was
     # used, not a (nonexistent, for this bad token) authenticated identity.
     assert response.json()["quota_remaining"] == 2
 
@@ -533,7 +538,7 @@ def test_expired_bearer_token_falls_back_to_the_anonymous_allowance() -> None:
 
 
 def test_authenticated_user_is_metered_against_the_monthly_quota() -> None:
-    client = _client(settings=_settings(monthly_quota=2, anonymous_quota=1))
+    client = _client(settings=_settings(free_questions=2, anonymous_quota=1))
     token = _bearer_token()
     headers = {"Authorization": f"Bearer {token}"}
 
@@ -551,10 +556,10 @@ def test_authenticated_user_is_metered_against_the_monthly_quota() -> None:
 
 
 def test_authenticated_user_is_not_double_counted_against_anonymous_quota() -> None:
-    """A signed-in user with a smaller anonymous_quota than monthly_quota must
+    """A signed-in user with a smaller anonymous_quota than free_questions must
     still get the larger, authenticated allowance -- not be blocked by the
     anonymous path just because both share this process."""
-    client = _client(settings=_settings(monthly_quota=5, anonymous_quota=1))
+    client = _client(settings=_settings(free_questions=5, anonymous_quota=1))
     token = _bearer_token()
     headers = {"Authorization": f"Bearer {token}"}
 

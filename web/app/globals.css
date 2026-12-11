@@ -20,6 +20,29 @@
  */
 
 @theme {
+  /*
+   * Landing-page brand, prefixed `ol-` so it never reaches the app itself,
+   * which keeps its single calm accent above for frightened readers on cheap
+   * phones. Ink and saffron, in the family of Indian legal-tech palettes but
+   * not a copy of any one. Measured contrast (WCAG AA needs 4.5:1):
+   *
+   *   night text on cream   17.2:1     stone text on cream   6.8:1
+   *   night on saffron       9.3:1     saffron on night      9.3:1
+   *   cream on night        17.2:1     mist on night         8.6:1
+   *
+   * NEVER saffron text on cream or white: 1.85:1. Saffron is a fill (with
+   * night text on it) or a colour on night, nothing else.
+   */
+  --color-ol-night: #14130f;
+  --color-ol-night-raised: #1e1c17;
+  --color-ol-rule: #2c2924;
+  --color-ol-cream: #faf6ee;
+  --color-ol-paper: #f3ecdf;
+  --color-ol-saffron: #f2a93b;
+  --color-ol-saffron-deep: #e0952a;
+  --color-ol-stone: #5c564b;
+  --color-ol-mist: #b8b0a0;
+
   /* Text. `muted` is 6.4:1 on white -- AA for body text, not just large. */
   --color-ink: #16181d;
   --color-muted: #54606f;

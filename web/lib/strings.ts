@@ -48,6 +48,8 @@ export interface UIStrings {
   quotaRemainingLabel: string;
   resetsOnLabel: string;
   signupCta: string;
+  settingsCta: string;
+  settingsLink: string;
   noScriptNotice: string;
   previousAnswerNotice: string;
   helplineHeading: string;
@@ -242,6 +244,8 @@ const EN: UIStrings = {
   quotaRemainingLabel: "Free questions left",
   resetsOnLabel: "Resets on",
   signupCta: "Create a free account for more questions",
+  settingsCta: "Open Settings",
+  settingsLink: "Settings",
   noScriptNotice:
     "This works best with JavaScript enabled. Without it, your question is kept if the page reloads, but you will need to press Ask again.",
   previousAnswerNotice: "Could not get a new answer. Your previous answer is still shown above.",
@@ -391,6 +395,8 @@ const HI: UIStrings = {
   quotaRemainingLabel: "शेष निःशुल्क सवाल",
   resetsOnLabel: "अगली बार कब मिलेगा",
   signupCta: "अधिक सवालों के लिए मुफ़्त खाता बनाएं",
+  settingsCta: "सेटिंग्स खोलें",
+  settingsLink: "सेटिंग्स",
   noScriptNotice:
     "यह JavaScript सक्षम होने पर सबसे अच्छा काम करता है। इसके बिना, पेज फिर से लोड होने पर भी आपका सवाल सुरक्षित रहेगा, लेकिन आपको फिर से 'पूछें' दबाना होगा।",
   previousAnswerNotice: "नया उत्तर नहीं मिल सका। आपका पिछला उत्तर अभी भी ऊपर दिखाया गया है।",

@@ -794,3 +794,37 @@ class TestImageContentSurvivesToTheWire:
         )
 
         assert body["messages"][1]["content"] == "t"
+
+
+class TestPerUserRequestShape:
+    """Flags the bring-your-own-key adapter needs; defaults stay as they were."""
+
+    def test_defaults_are_unchanged(self) -> None:
+        from openlaw.answers.openrouter_client import build_request
+
+        body = build_request("m", "sys", [{"role": "user", "content": "q"}], {"type": "object"}, 64)
+
+        assert body["reasoning"] == {"effort": "low"}
+        assert "provider" not in body
+
+    def test_reasoning_can_be_omitted_for_a_model_that_rejects_it(self) -> None:
+        from openlaw.answers.openrouter_client import build_request
+
+        body = build_request(
+            "m", "sys", [{"role": "user", "content": "q"}], None, 64, send_reasoning=False
+        )
+
+        assert "reasoning" not in body
+
+    def test_providers_can_be_pinned_to_ones_that_honour_the_schema(self) -> None:
+        # Without this, OpenRouter may route a structured-output request to a
+        # provider that ignores `response_format`, and the answer arrives as
+        # prose the parser rejects.
+        from openlaw.answers.openrouter_client import build_request
+
+        body = build_request(
+            "m", "sys", [{"role": "user", "content": "q"}], {"type": "object"}, 64,
+            require_parameters=True,
+        )
+
+        assert body["provider"] == {"require_parameters": True}

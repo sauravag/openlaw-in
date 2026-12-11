@@ -1,6 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import HomePage from "../page";
+import HomePage from "@/components/HomeApp";
 import { readAuthAgreement } from "@/lib/api";
 import { ANONYMOUS_UPLOAD_TTL_HOURS } from "@/lib/documents";
 import { getStrings } from "@/lib/strings";
