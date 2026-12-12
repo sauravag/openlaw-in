@@ -280,7 +280,16 @@ services:
       # Unset follows OPENLAW_AUTH_ENABLED (so Mode B ships with a spend cap);
       # true with auth off is a startup error. Pinned by tests/test_config.py.
       OPENLAW_QUOTA_ENABLED: ${OPENLAW_QUOTA_ENABLED:-${OPENLAW_AUTH_ENABLED:-false}}
-      OPENLAW_MONTHLY_QUOTA: ${OPENLAW_MONTHLY_QUOTA:-30}
+      # Free questions per signed-in user on the operator's key, ONCE by
+      # default (OPENLAW_QUOTA_PERIOD=lifetime). Past them, users ask on
+      # their own OpenRouter key. Formerly OPENLAW_MONTHLY_QUOTA, which is no
+      # longer read.
+      OPENLAW_FREE_QUESTIONS: ${OPENLAW_FREE_QUESTIONS:-10}
+      OPENLAW_QUOTA_PERIOD: ${OPENLAW_QUOTA_PERIOD:-lifetime}
+      # Unset follows OPENLAW_AUTH_ENABLED: Mode B requires sign-in to ask
+      # or upload. The anonymous allowance below applies only if you set this
+      # to false.
+      OPENLAW_REQUIRE_SIGNIN: ${OPENLAW_REQUIRE_SIGNIN:-}
       OPENLAW_ANONYMOUS_QUOTA: ${OPENLAW_ANONYMOUS_QUOTA:-5}
       # Scanned-page reader: ocria_nano (local, free; the LLM reads only a
       # page it cannot) or llm (every page to the generator model, paid).

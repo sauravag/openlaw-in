@@ -38,6 +38,7 @@ from datetime import UTC, date, datetime
 
 from sqlalchemy import (
     JSON,
+    Boolean,
     CheckConstraint,
     Date,
     DateTime,
@@ -141,6 +142,48 @@ class OcrPageUsage(Base):
     scope: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
     period: Mapped[date] = mapped_column(Date, nullable=False)
     pages_used: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+
+
+class UserProviderKey(Base):
+    """A Mode B user's own OpenRouter key, encrypted, and the model they chose.
+
+    Once a user's free questions are spent, every further question is billed
+    to this key -- which is the point: the operator funds a fixed number of
+    questions per person and nothing after. It is therefore a credential to
+    somebody else's money, and stored like one:
+
+    - Encrypted with the same AES-GCM keyring as uploaded documents
+      (`openlaw.documents.crypto`), so key rotation already covers it.
+    - The associated data is `openrouter-key:<user_id>`, binding each
+      ciphertext to its owner AND its purpose: a row copied to another user
+      does not decrypt, and neither does a document ciphertext moved here.
+    - `key_hint` is the last four characters only, so the settings page can
+      say "key ending 9f3c" and a person can recognise their own key. The
+      key itself never leaves the server after it arrives.
+
+    One row per user. `model` is chosen from the catalogue of models that
+    support strict structured output (`openlaw.accounts.model_catalogue`),
+    because every call in the answer pipeline depends on it.
+    """
+
+    __tablename__ = "user_provider_keys"
+
+    user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    ciphertext: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    nonce: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    key_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    key_hint: Mapped[str] = mapped_column(String(8), nullable=False)
+    model: Mapped[str] = mapped_column(String(200), nullable=False)
+    # Whether `model` accepts OpenRouter's `reasoning` parameter. Recorded at
+    # save time from the catalogue so a question never waits on it: with
+    # providers pinned to supported parameters, sending `reasoning` to a
+    # model that rejects it matches no provider and fails every request.
+    supports_reasoning: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=lambda: datetime.now(UTC)
+    )
 
 
 class DeletedAccount(Base):

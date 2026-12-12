@@ -85,6 +85,9 @@ RenderFn = Callable[[bytes, str], tuple[bytes, ...]]
 #: model call per page.
 ReadFn = Callable[[tuple[bytes, ...]], tuple[ExtractedPage, ...]]
 
+#: Reads one rendered page to text. Raises on failure; "" means it saw nothing.
+PageReader = Callable[[bytes], str]
+
 
 @dataclass(frozen=True)
 class VisionOcr:
@@ -105,10 +108,10 @@ class VisionOcr:
 
     render: RenderFn
     read: ReadFn
-
-
-#: Reads one rendered page to text. Raises on failure; "" means it saw nothing.
-PageReader = Callable[[bytes], str]
+    #: OCRia-nano, when it is the backend. Kept so `with_llm` can rebuild
+    #: this OCR around a different LLM -- the user's own key -- without
+    #: starting a second worker pool per upload.
+    local_reader: PageReader | None = None
 
 
 def _llm_page_reader(adapter: LLMAdapter, registry: ModelRegistry) -> PageReader:
@@ -176,24 +179,52 @@ def build_ocr_fn(
     GENERATOR model -- the provider that answers questions is the provider
     that reads documents, so it needs no second key.
 
+    This is the operator's OCR, built once at startup. `with_llm` rebuilds
+    it per upload around somebody else's key.
+
     `local_reader` is for tests; production builds OCRia-nano here, and a
     missing install raises `OcrBackendUnavailable` at startup rather than
     quietly billing every page to the LLM.
     """
     if not settings.document_ocr_enabled:
         return None
+    if settings.document_ocr_backend == "ocria_nano" and local_reader is None:
+        from openlaw.documents.local_ocr import ocria_page_reader
 
-    llm = _llm_page_reader(adapter, registry)
-    if settings.document_ocr_backend == "ocria_nano":
-        if local_reader is None:
-            from openlaw.documents.local_ocr import ocria_page_reader
+        local_reader = ocria_page_reader()
+    if settings.document_ocr_backend != "ocria_nano":
+        local_reader = None
+    return _compose(settings, local_reader, _llm_page_reader(adapter, registry))
 
-            local_reader = ocria_page_reader()
+
+def with_llm(
+    base: VisionOcr,
+    settings: Settings,
+    adapter: LLMAdapter | None,
+    registry: ModelRegistry | None,
+) -> VisionOcr | None:
+    """`base`, with its LLM part on another key -- or on none.
+
+    Shares `base`'s OCRia-nano reader. With no adapter, OCRia-nano reads
+    alone and a page it cannot read is skipped; on the `llm` backend there
+    is then nothing to read with at all, and None says so.
+    """
+    llm = _llm_page_reader(adapter, registry) if adapter is not None and registry is not None else None
+    return _compose(settings, base.local_reader, llm)
+
+
+def _compose(
+    settings: Settings, local_reader: PageReader | None, llm: PageReader | None
+) -> VisionOcr | None:
+    """OCRia-nano first with the LLM as fallback, or the LLM alone, or nothing."""
+    if local_reader is not None:
         primary: tuple[str, PageReader] = ("ocria-nano", local_reader)
         fallback: PageReader | None = llm
-    else:
+    elif llm is not None:
         # Named so a failure logs the line operators already grep for.
         primary, fallback = ("ocr", llm), None
+    else:
+        return None
 
     def render(data: bytes, content_type: str) -> tuple[bytes, ...]:
         if content_type.startswith("image/"):
@@ -209,11 +240,12 @@ def build_ocr_fn(
         )
         if images:
             logger.info(
-                "ocr read a scanned document. backend=%s pages_rendered=%d pages_read=%d",
-                settings.document_ocr_backend,
+                "ocr read a scanned document. backend=%s llm_fallback=%s pages_rendered=%d pages_read=%d",
+                primary[0],
+                fallback is not None,
                 len(images),
                 len(pages),
             )
         return pages
 
-    return VisionOcr(render=render, read=read)
+    return VisionOcr(render=render, read=read, local_reader=local_reader)

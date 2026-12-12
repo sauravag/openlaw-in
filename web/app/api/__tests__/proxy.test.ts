@@ -100,6 +100,10 @@ describe("proxy surface is enumerated", () => {
     "api/auth/session/route.ts",
     "api/auth/sign-in/route.ts",
     "api/auth/sign-out/route.ts",
+    // Mode B settings: free questions left, the person's own OpenRouter key,
+    // and the models it may be used with (each a bare 404 in Mode A).
+    "api/openlaw/account/model-access/route.ts",
+    "api/openlaw/account/openrouter-key/route.ts",
     "api/openlaw/ask/route.ts",
     "api/openlaw/auth-status/route.ts",
     "api/openlaw/conversations/[conversationId]/route.ts",
@@ -108,6 +112,7 @@ describe("proxy surface is enumerated", () => {
     "api/openlaw/conversations/route.ts",
     "api/openlaw/documents/[documentId]/route.ts",
     "api/openlaw/documents/route.ts",
+    "api/openlaw/models/openrouter/route.ts",
   ];
 
   it("has no catch-all segment anywhere under app/ (would expose /readyz)", () => {

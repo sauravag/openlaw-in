@@ -67,6 +67,8 @@ from openlaw.api.auth_routes import migration_router, router as auth_router
 from openlaw.api.conversation_list import router as conversation_list_router
 from openlaw.api.refusal import crisis_extras, refusal_detail
 from openlaw.api.routes import router
+from openlaw.accounts.model_catalogue import ModelCatalogue, fetch_openrouter_models
+from openlaw.api.account_keys import router as account_keys_router
 from openlaw.config import Settings
 from openlaw.documents.vision_ocr import VisionOcr
 
@@ -225,6 +227,10 @@ def create_app(
     # only make sense with accounts are registered only when auth is on.
     app.include_router(auth_router)
     if settings.auth_enabled:
+        # Free questions left and the user's own OpenRouter key: only
+        # meaningful with accounts, like the routes beside it.
+        app.include_router(account_keys_router)
+        app.state.model_catalogue = ModelCatalogue(fetch_openrouter_models)
         app.include_router(migration_router)
         # "Your conversations" has no meaning without accounts (review H1b).
         app.include_router(conversation_list_router)

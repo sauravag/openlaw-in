@@ -56,6 +56,7 @@ from openlaw.answers.anthropic_client import AnthropicAdapter
 from openlaw.documents.vision_ocr import build_ocr_fn
 from openlaw.answers.generate import MAX_CONTEXT_CHARS, MAX_CONTEXT_CHUNKS
 from openlaw.documents import MAX_CARRIED_CHUNKS
+from openlaw.answers.byok import LLMChoice
 from openlaw.answers.models import LLMAdapter, ModelRegistry
 from openlaw.answers.query_rewrite import rewrite_query
 from openlaw.answers.openrouter_client import OpenRouterAdapter
@@ -600,8 +601,15 @@ def build_conversation_answer_fn(settings: Settings) -> ConversationAnswerFn:
         history: tuple[HistoryTurn, ...] = (),
         document_excerpts: tuple[DocumentExcerpt, ...] = (),
         document_crisis_kinds: tuple[str | None, ...] = (),
+        llm: LLMChoice | None = None,
     ) -> LocalisedAnswer:
         """Answer one turn, in `language` or the language it was asked in.
+
+        `llm`, when given, replaces the operator's adapter and models for
+        every call in this turn -- query rewrite, the answer, the crisis
+        classifier. It is how a question past a user's free allowance runs on
+        their own OpenRouter key (`openlaw.answers.byok`). None means the
+        operator pays, exactly as before.
 
         Task 5 review, H1 (and its Plan 6 restatement): every argument this
         closure accepts is forwarded, by keyword, to `answer_in_conversation`.
@@ -613,20 +621,22 @@ def build_conversation_answer_fn(settings: Settings) -> ConversationAnswerFn:
         requires all of them rather than defaulting them away, so a future
         regression fails a test instead of a person.
         """
+        turn_adapter = llm.adapter if llm is not None else adapter
+        turn_registry = llm.registry if llm is not None else registry
         retriever = QdrantGraphRetriever(
             embedder=embedder,
             search_fn=_build_search_fn(client, settings, question, state),
             expand_fn=expand_fn,
             fetch_fn=_build_fetch_fn(client, settings, state),
             rewrite_fn=_build_rewrite_fn(
-                adapter, registry, history[-1].question if history else None
+                turn_adapter, turn_registry, history[-1].question if history else None
             ),
         )
         return answer_in_conversation(
             question,
             retriever,
-            adapter,
-            registry,
+            turn_adapter,
+            turn_registry,
             glossary,
             history=history,
             document_excerpts=document_excerpts,

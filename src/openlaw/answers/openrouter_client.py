@@ -279,6 +279,8 @@ def build_request(
     output_schema: dict[str, Any] | None,
     max_tokens: int,
     reasoning: dict[str, Any] | None = None,
+    send_reasoning: bool = True,
+    require_parameters: bool = False,
 ) -> dict[str, Any]:
     """Return the request body for one OpenRouter chat completion.
 
@@ -288,8 +290,19 @@ def build_request(
         "model": model,
         "max_tokens": max_tokens,
         "messages": _to_chat_messages(system, messages),
-        "reasoning": dict(DEFAULT_REASONING if reasoning is None else reasoning),
     }
+    # Omittable for a model that does not accept it -- see
+    # `openlaw.accounts.model_catalogue`: with providers pinned below, a
+    # request carrying an unsupported parameter matches no provider at all.
+    if send_reasoning:
+        request["reasoning"] = dict(DEFAULT_REASONING if reasoning is None else reasoning)
+    # Route only to providers that honour every parameter sent, above all
+    # `response_format`. Off by default to leave the operator's existing
+    # requests exactly as they were; the bring-your-own-key adapter turns it
+    # on, because a user's chosen model may have providers that would ignore
+    # the schema and return prose the parser rejects.
+    if require_parameters:
+        request["provider"] = {"require_parameters": True}
     if output_schema is not None:
         request["response_format"] = {
             "type": "json_schema",
@@ -452,9 +465,13 @@ class OpenRouterAdapter:
         client: httpx.Client | None = None,
         reasoning: dict[str, Any] | None = None,
         url: str = OPENROUTER_URL,
+        send_reasoning: bool = True,
+        require_parameters: bool = False,
     ) -> None:
         self._url = url
         self._reasoning = dict(DEFAULT_REASONING if reasoning is None else reasoning)
+        self._send_reasoning = send_reasoning
+        self._require_parameters = require_parameters
         self._client = client or httpx.Client(timeout=DEFAULT_TIMEOUT_SECONDS)
         # Held here rather than on the client so an injected client (tests,
         # or a caller pooling connections) is still authenticated.
@@ -477,7 +494,9 @@ class OpenRouterAdapter:
             self._url,
             headers=self._headers,
             json=build_request(
-                model, system, messages, output_schema, max_tokens, self._reasoning
+                model, system, messages, output_schema, max_tokens, self._reasoning,
+                send_reasoning=self._send_reasoning,
+                require_parameters=self._require_parameters,
             ),
         )
         return parse_response(read_payload(response), model)

@@ -603,6 +603,51 @@ def test_production_app_builds_a_working_app_without_touching_qdrant_or_neo4j(
         get_settings.cache_clear()
 
 
+def test_production_answer_fn_runs_a_turn_on_the_llm_it_is_given(monkeypatch) -> None:
+    """A question past the free allowance must run on the USER's key.
+
+    The route passes `llm` for such a question; if `answer_fn` accepted it
+    and kept using the operator's adapter, the user's questions would be
+    billed to the operator forever and nothing would fail to say so. So the
+    adapter and registry that reach `answer_in_conversation` are checked by
+    identity, along with the default when no override is given.
+    """
+    import openlaw.api.deps as deps_module
+    from openlaw.answers.byok import LLMChoice
+    from openlaw.answers.models import ModelRegistry
+
+    monkeypatch.setenv("OPENLAW_VAQUILL_ROOT", "/tmp/v")
+    monkeypatch.setenv("OPENLAW_KANOONGPT_ROOT", "/tmp/k")
+    monkeypatch.setenv("OPENLAW_ANTHROPIC_API_KEY", "sk-ant-test")
+    monkeypatch.setenv("OPENLAW_QUERY_EMBEDDER_BACKEND", "voyage_api")
+    monkeypatch.setenv("OPENLAW_VOYAGE_API_KEY", "voyage-test")
+    monkeypatch.setenv("OPENLAW_DATABASE_URL", "sqlite://")
+    monkeypatch.setenv("OPENLAW_NO_REVERSE_PROXY", "true")
+    monkeypatch.setenv("OPENLAW_AUTH_ENABLED", "false")
+    get_settings.cache_clear()
+
+    seen: list[tuple] = []
+
+    def _fake(question, retriever, adapter, registry, glossary, *,
+              history, document_excerpts, document_crisis, state, language):
+        seen.append((adapter, registry))
+        return "sentinel"
+
+    monkeypatch.setattr(deps_module, "answer_in_conversation", _fake)
+    theirs = LLMChoice(adapter=object(), registry=ModelRegistry())
+
+    try:
+        app = production_app()
+        app.state.answer_fn("q", None, None)
+        app.state.answer_fn("q", None, None, llm=theirs)
+
+        operator_adapter, _ = seen[0]
+        assert seen[1] == (theirs.adapter, theirs.registry)
+        assert operator_adapter is not theirs.adapter
+    finally:
+        get_settings.cache_clear()
+
+
 def test_describe_one_error_handles_a_model_level_error_with_no_loc() -> None:
     """LOW, Task 5 review: pydantic's own typing allows `loc` to be empty
     for a model-level error -- indexing `loc[0]` unguarded would raise

@@ -45,6 +45,9 @@ export default function AccountBar({ signedIn, email, language }: AccountBarProp
           {strings.signOutButton}
         </button>
       </form>
+      <a href={`/settings${query}`} className={LINK_CLASSES}>
+        {strings.settingsLink}
+      </a>
       <a href={`/account/delete${query}`} className={LINK_CLASSES}>
         {strings.deleteAccountLink}
       </a>

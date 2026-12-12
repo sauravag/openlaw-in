@@ -241,3 +241,57 @@ def test_a_cost_below_one_is_a_programming_error() -> None:
 
     with pytest.raises(ValueError):
         consume_quota(session, user.id, limit=30, enabled=True, cost=0)
+
+
+class TestLifetimePeriod:
+    """A lifetime allowance is one bucket that never renews."""
+
+    def test_it_is_the_same_bucket_in_every_month(self) -> None:
+        from datetime import date
+
+        from openlaw.db.quota import LIFETIME_PERIOD, period_for
+
+        assert period_for("lifetime", date(2026, 1, 15)) == LIFETIME_PERIOD
+        assert period_for("lifetime", date(2031, 7, 2)) == LIFETIME_PERIOD
+
+    def test_monthly_still_starts_at_the_first_of_the_month(self) -> None:
+        from datetime import date
+
+        from openlaw.db.quota import period_for
+
+        assert period_for("monthly", date(2026, 3, 19)) == date(2026, 3, 1)
+
+    def test_a_lifetime_allowance_spent_in_january_is_still_spent_in_june(
+        self,
+    ) -> None:
+        from datetime import date
+
+        from openlaw.db.quota import LIFETIME_PERIOD, consume_quota
+
+        session = _session()
+        user = _user(session)
+        for _ in range(2):
+            consume_quota(
+                session, user.id, limit=2, enabled=True,
+                today=date(2026, 1, 10), period=LIFETIME_PERIOD,
+            )
+
+        later = consume_quota(
+            session, user.id, limit=2, enabled=True,
+            today=date(2026, 6, 1), period=LIFETIME_PERIOD,
+        )
+
+        assert later.allowed is False
+
+
+def test_remaining_is_read_without_spending() -> None:
+    from openlaw.db.quota import LIFETIME_PERIOD, consume_quota, remaining_quota
+
+    session = _session()
+    user = _user(session)
+
+    assert remaining_quota(session, user.id, limit=3, enabled=True, period=LIFETIME_PERIOD) == 3
+    consume_quota(session, user.id, limit=3, enabled=True, period=LIFETIME_PERIOD)
+
+    assert remaining_quota(session, user.id, limit=3, enabled=True, period=LIFETIME_PERIOD) == 2
+    assert remaining_quota(session, user.id, limit=3, enabled=True, period=LIFETIME_PERIOD) == 2
