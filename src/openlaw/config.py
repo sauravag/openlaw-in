@@ -3,7 +3,7 @@
 import json
 from functools import lru_cache
 from pathlib import Path
-from typing import Annotated
+from typing import Literal, Annotated
 
 from pydantic import AliasChoices, Field, ValidationInfo, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
@@ -300,6 +300,12 @@ class Settings(BaseSettings):
     # `max_document_pages` below -- so an operator on a
     # fixed budget can keep uploads while turning this off.
     document_ocr_enabled: bool = True
+    # Which reader turns a scanned page into text. `ocria_nano` (default)
+    # runs OCRia-nano locally on CPU -- free, no key, process-isolated --
+    # and hands a page it cannot read to the LLM. `llm` sends every page
+    # to the GENERATOR model, one paid image each. See
+    # openlaw.documents.local_ocr for why the default changed.
+    document_ocr_backend: Literal["ocria_nano", "llm"] = "ocria_nano"
     # Base64-encoded 32 random bytes, used to encrypt uploaded document
     # content at rest. Generate with:
     #   python -c "import base64,os;print(base64.b64encode(os.urandom(32)).decode())"

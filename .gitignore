@@ -10,3 +10,4 @@ data/*
 .coverage
 .pytest_cache/
 .mode-markers/
+output/

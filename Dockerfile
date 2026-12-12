@@ -67,6 +67,17 @@ ENV HF_HUB_DISABLE_XET=1
 RUN PIP_DEFAULT_TIMEOUT=300 PIP_RETRIES=10 \
     pip install --no-cache-dir -e ".[local-nano]"
 
+# OCRia-nano weights (~100 MB with ONNX Runtime) for the default scanned-page
+# reader, baked in at build time so a container needs no download to read a
+# scan and works offline. A fixed path outside any user's home: the image
+# runs as `openlaw`, and LiteParse's default (~/.cache/liteparse) would put
+# them in root's home here. Read-only at runtime. A build that cannot fetch
+# them fails here, loudly, rather than shipping an image whose API refuses
+# to start (openlaw.documents.local_ocr).
+ENV LITEPARSE_MODEL_DIR=/opt/liteparse/models
+RUN python -c "from liteparse import models; models.pull('ocria-nano', quiet=True)" \
+    && chmod -R a+rX /opt/liteparse
+
 # Only the curated, version-controlled glossary under `data/` -- see
 # .dockerignore's docstring for why the rest of `data/` (bind-mounted
 # datastore volumes, multi-GB corpus-build checkpoints) must never be baked

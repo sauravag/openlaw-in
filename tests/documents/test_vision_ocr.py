@@ -81,6 +81,12 @@ def _registry() -> ModelRegistry:
 
 
 def _settings(**kwargs: object) -> Settings:
+    """The LLM reader unless a test says otherwise: these tests are about it.
+
+    OCRia-nano, the default backend, has its own tests below and in
+    `test_local_ocr.py`.
+    """
+    kwargs.setdefault("document_ocr_backend", "llm")
     return Settings(
         vaquill_root="/tmp/v", kanoongpt_root="/tmp/k", **kwargs
     )
@@ -408,3 +414,101 @@ def test_a_pdf_with_a_garbled_text_layer_is_read_by_ocr(monkeypatch) -> None:
     pages = _pages_via_ocr(buffer.getvalue(), "application/pdf", _settings(), ocr_read)
 
     assert [page.text for page in pages] == ["Desh Raj versus State of Haryana"]
+
+# --- OCRia-nano reads first; the LLM only rescues a page it cannot read ----
+
+
+def _ocria_settings(**kwargs: object) -> Settings:
+    return _settings(document_ocr_backend="ocria_nano", **kwargs)
+
+
+class _LocalReader:
+    """A stand-in for OCRia-nano: returns texts in turn, or raises."""
+
+    def __init__(self, *results: str | Exception) -> None:
+        self.results = list(results)
+        self.calls = 0
+
+    def __call__(self, jpeg: bytes) -> str:
+        self.calls += 1
+        result = self.results.pop(0)
+        if isinstance(result, Exception):
+            raise result
+        return result
+
+
+def test_ocria_nano_is_the_default_backend() -> None:
+    assert Settings(vaquill_root="/tmp/v", kanoongpt_root="/tmp/k").document_ocr_backend == "ocria_nano"
+
+
+def test_with_ocria_nano_reading_every_page_no_model_is_paid(monkeypatch) -> None:
+    monkeypatch.setattr(
+        "openlaw.documents.vision_ocr.render_pdf_pages", lambda data, max_pages: (b"a", b"b")
+    )
+    adapter = _Adapter()
+    local = _LocalReader("Page one text.", "Page two text.")
+    ocr = build_ocr_fn(adapter, _registry(), _ocria_settings(), local_reader=local)
+    assert ocr is not None
+
+    pages = ocr.read(ocr.render(b"%PDF-fake", "application/pdf"))
+
+    assert [(page.page_number, page.text) for page in pages] == [(1, "Page one text."), (2, "Page two text.")]
+    assert adapter.calls == [], "the LLM is never called when OCRia-nano read the page"
+
+
+def test_a_page_ocria_nano_reads_as_nothing_goes_to_the_llm(monkeypatch) -> None:
+    monkeypatch.setattr(
+        "openlaw.documents.vision_ocr.render_pdf_pages", lambda data, max_pages: (b"a", b"b")
+    )
+    adapter = _Adapter("Handwriting the LLM could read.")
+    ocr = build_ocr_fn(adapter, _registry(), _ocria_settings(), local_reader=_LocalReader("Printed page.", "   "))
+    assert ocr is not None
+
+    pages = ocr.read(ocr.render(b"%PDF-fake", "application/pdf"))
+
+    assert [page.text for page in pages] == ["Printed page.", "Handwriting the LLM could read."]
+    assert len(adapter.calls) == 1, "only the page OCRia-nano could not read"
+    assert pages[1].page_number == 2, "the rescued page keeps its own number"
+
+
+def test_a_page_ocria_nano_fails_on_goes_to_the_llm(monkeypatch, caplog) -> None:
+    monkeypatch.setattr("openlaw.documents.vision_ocr.render_pdf_pages", lambda data, max_pages: (b"a",))
+    adapter = _Adapter("Rescued.")
+    ocr = build_ocr_fn(adapter, _registry(), _ocria_settings(), local_reader=_LocalReader(RuntimeError("worker died")))
+    assert ocr is not None
+
+    with caplog.at_level(logging.WARNING):
+        pages = ocr.read(ocr.render(b"%PDF-fake", "application/pdf"))
+
+    assert [page.text for page in pages] == ["Rescued."]
+    assert "ocria-nano failed" in " ".join(record.getMessage() for record in caplog.records)
+
+
+def test_a_page_neither_backend_can_read_is_skipped_not_fatal(monkeypatch) -> None:
+    monkeypatch.setattr(
+        "openlaw.documents.vision_ocr.render_pdf_pages", lambda data, max_pages: (b"a", b"b")
+    )
+    adapter = _FailingAdapter()
+    ocr = build_ocr_fn(adapter, _registry(), _ocria_settings(), local_reader=_LocalReader("Readable.", ""))
+    assert ocr is not None
+
+    pages = ocr.read(ocr.render(b"%PDF-fake", "application/pdf"))
+
+    assert [page.text for page in pages] == ["Readable."]
+    assert adapter.calls == 1
+
+
+def test_the_llm_backend_never_touches_ocria_nano(monkeypatch) -> None:
+    monkeypatch.setattr("openlaw.documents.vision_ocr.render_pdf_pages", lambda data, max_pages: (b"a",))
+    local = _LocalReader("should not be used")
+    ocr = build_ocr_fn(_Adapter(), _registry(), _settings(), local_reader=local)
+    assert ocr is not None
+
+    ocr.read(ocr.render(b"%PDF-fake", "application/pdf"))
+
+    assert local.calls == 0
+
+
+def test_an_unknown_backend_is_refused_at_configuration() -> None:
+    with pytest.raises(ValueError):
+        Settings(vaquill_root="/tmp/v", kanoongpt_root="/tmp/k", document_ocr_backend="tesseract")
