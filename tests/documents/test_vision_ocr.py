@@ -389,3 +389,22 @@ class TestAPhotographIsParsedOnlyAsWhatItClaimsToBe:
         assert out is not None
         decoded = Image.open(io.BytesIO(out))
         assert decoded.width * decoded.height <= PHOTO_TARGET_PIXELS
+
+
+def test_a_pdf_with_a_garbled_text_layer_is_read_by_ocr(monkeypatch) -> None:
+    """End to end through the upload seam: glyph ids in, OCR'd text out."""
+    from pypdf import PdfWriter
+    from pypdf._page import PageObject
+
+    monkeypatch.setattr(
+        PageObject, "extract_text", lambda self, *a, **k: "□ /1 /2 /3 /4 /5 /4 /6 /7 /8 /9"
+    )
+    writer = PdfWriter()
+    writer.add_blank_page(width=595, height=842)
+    buffer = __import__("io").BytesIO()
+    writer.write(buffer)
+
+    ocr_read = _fake_ocr(read=lambda images: (ExtractedPage(page_number=1, text="Desh Raj versus State of Haryana"),))
+    pages = _pages_via_ocr(buffer.getvalue(), "application/pdf", _settings(), ocr_read)
+
+    assert [page.text for page in pages] == ["Desh Raj versus State of Haryana"]

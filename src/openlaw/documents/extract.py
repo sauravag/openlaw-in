@@ -295,6 +295,40 @@ def scan_for_crisis(
 
 
 
+#: One token of a text layer that is not text: an unmapped glyph id as pypdf
+#: prints it ("/12"), or a replacement character (U+FFFD, or the U+25A1 box
+#: pypdf emits for a glyph it cannot map).
+_GARBLED_TOKEN = re.compile(r"^/\d+$|[\ufffd\u25a1]")
+
+#: Share of tokens that must be garbled before a page counts as garbled. Real
+#: legal text carries the odd "/1" or "13/2"; a broken font layer is nearly
+#: all glyph ids (the Punjab & Haryana judgment that exposed this: ~95%).
+_GARBLED_SHARE = 0.3
+
+
+def is_garbled_text(text: str) -> bool:
+    """Whether a page's text layer is glyph ids or replacement characters.
+
+    A PDF whose fonts carry no ToUnicode map still has a text layer, so pypdf
+    returns something -- "/1 /2 /3 ..." -- and it is not empty. Treated as
+    text it was stored, encrypted and excerpted as the document, the "no
+    text" path never fired, and OCR, which reads such a page correctly,
+    never ran. Blank is not garbled: an empty page is simply empty.
+    """
+    tokens = text.split()
+    if not tokens:
+        return False
+    garbled = sum(1 for token in tokens if _GARBLED_TOKEN.search(token))
+    return garbled / len(tokens) > _GARBLED_SHARE
+
+
+def _page_text(text: str | None) -> str:
+    """A page's text, or "" when its text layer is garbled rather than words."""
+    if not text or is_garbled_text(text):
+        return ""
+    return text
+
+
 def _extract_pdf_pages(data: bytes, settings: Settings) -> tuple[ExtractedPage, ...]:
     if not data.startswith(_PDF_MAGIC):
         raise ExtractionError("unsupported_type", "This does not look like a real PDF file.")
@@ -319,7 +353,10 @@ def _extract_pdf_pages(data: bytes, settings: Settings) -> tuple[ExtractedPage, 
 
     try:
         return tuple(
-            ExtractedPage(page_number=index + 1, text=reader.pages[index].extract_text() or "")
+            # A garbled page becomes empty, never stored: if no page has real
+            # text, `extract_pages` raises `no_text` and the upload is read by
+            # OCR (openlaw.documents.vision_ocr) instead.
+            ExtractedPage(page_number=index + 1, text=_page_text(reader.pages[index].extract_text()))
             for index in range(page_count)
         )
     except Exception as exc:  # noqa: BLE001 -- hostile input, must never crash the caller

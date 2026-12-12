@@ -27,6 +27,7 @@ from openlaw.documents import (
     MAX_PAGE_CHARS,
 )
 from openlaw.documents.extract import (
+    is_garbled_text,
     ExtractedPage,
     ExtractionError,
     chunk_pages,
@@ -742,3 +743,64 @@ def test_ordinary_text_in_indic_scripts_is_still_accepted() -> None:
     ):
         pages = extract_pages(sample.encode("utf-8"), _TEXT_TYPE, _settings())
         assert pages[0].text == sample
+
+
+# --- a text layer of unmapped glyph ids is not text --------------------------
+
+#: Verbatim from pypdf on a real Punjab & Haryana High Court judgment
+#: (PHHC010613252004, 2024): fonts with no ToUnicode map come out as glyph
+#: ids. Non-empty, so it used to be stored as the document and never reach OCR.
+_GARBLED_PHHC = (
+    "□ /1 /2 /3 /4 /5 /4 /6 /7 /8 /9 /4 /5 /10 /4 /11 /9 /9 /8 □ /12 /13 /14 "
+    "/15 /16 □ □ /11 /9 /11 /8 /17 /18 /19 /19 /1 /17 /9 /9 /20 /21 /11 /11 □"
+)
+
+
+class TestGarbledTextLayer:
+    def test_unmapped_glyph_ids_are_garbled(self) -> None:
+        assert is_garbled_text(_GARBLED_PHHC)
+
+    def test_replacement_characters_are_garbled(self) -> None:
+        assert is_garbled_text("�� ��� �")
+
+    def test_ordinary_legal_text_is_not(self) -> None:
+        assert not is_garbled_text("IN THE HIGH COURT OF PUNJAB & HARYANA AT CHANDIGARH")
+
+    def test_section_and_rule_references_with_slashes_are_not(self) -> None:
+        assert not is_garbled_text("Order 7 Rule 11 r/w Section 13/2, see /1 above")
+
+    def test_hindi_is_not(self) -> None:
+        assert not is_garbled_text("किसी व्यक्ति को उसके प्राण या दैहिक स्वतंत्रता से वंचित")
+
+    def test_blank_is_not_garbled_just_empty(self) -> None:
+        assert not is_garbled_text("   ")
+
+
+def test_a_wholly_garbled_pdf_is_no_text_so_it_reaches_ocr(monkeypatch: pytest.MonkeyPatch) -> None:
+    from pypdf._page import PageObject
+
+    monkeypatch.setattr(PageObject, "extract_text", lambda self, *a, **k: _GARBLED_PHHC)
+
+    with pytest.raises(ExtractionError) as exc_info:
+        extract_pages(_text_pdf_bytes(["one", "two"]), _PDF_TYPE, _settings())
+
+    assert exc_info.value.reason == "no_text"
+
+
+def test_a_garbled_page_is_dropped_and_real_pages_kept(monkeypatch: pytest.MonkeyPatch) -> None:
+    from pypdf._page import PageObject
+
+    real_extract = PageObject.extract_text
+    calls = iter([_GARBLED_PHHC, None])
+
+    def _first_garbled(self: PageObject, *args: object, **kwargs: object) -> str:
+        replacement = next(calls)
+        return replacement if replacement is not None else real_extract(self, *args, **kwargs)
+
+    monkeypatch.setattr(PageObject, "extract_text", _first_garbled)
+
+    pages = extract_pages(_text_pdf_bytes(["cover", "The tenant shall pay rent."]), _PDF_TYPE, _settings())
+
+    assert [page.page_number for page in pages] == [1, 2], "page numbers are preserved"
+    assert pages[0].text == "", "glyph ids are never stored as the document"
+    assert "tenant shall pay rent" in pages[1].text
