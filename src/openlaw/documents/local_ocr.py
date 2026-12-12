@@ -29,6 +29,7 @@ organisations. See README.
 
 from __future__ import annotations
 
+import atexit
 import logging
 from typing import Any
 
@@ -87,5 +88,11 @@ def ocria_page_reader() -> OcriaReader:
         pool_size=OCR_WORKERS,
         parse_timeout=PARSE_TIMEOUT_SECONDS,
     )
+    reader = OcriaReader(parser)
+    # Close the worker pool on a normal exit. Left to garbage collection at
+    # interpreter shutdown, LiteParse tears down its pipes after the I/O
+    # machinery is gone and Python aborts with a fatal error -- on every
+    # API shutdown and redeploy.
+    atexit.register(reader.close)
     logger.info("ocria-nano ready. version=%s workers=%d", installed[0].version, OCR_WORKERS)
-    return OcriaReader(parser)
+    return reader

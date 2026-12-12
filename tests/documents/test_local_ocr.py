@@ -65,3 +65,35 @@ def test_it_reads_a_rendered_page_for_real() -> None:
 
     assert "Section 138" in text
     assert "Negotiable Instruments Act" in text
+
+
+def test_the_worker_pool_is_closed_at_normal_exit(monkeypatch) -> None:
+    """Left to garbage collection at interpreter shutdown, LiteParse's pool
+    tears down its pipes too late and Python aborts with a fatal error --
+    every API shutdown and redeploy. The reader closes it on `atexit`."""
+    import sys
+    import types
+
+    closed: list[bool] = []
+
+    class _Parser:
+        def __init__(self, **kwargs: object) -> None:
+            pass
+
+        def close(self) -> None:
+            closed.append(True)
+
+    fake = types.ModuleType("liteparse")
+    fake.LiteParse = _Parser
+    fake.models = types.SimpleNamespace(
+        list=lambda: [types.SimpleNamespace(name="ocria-nano", complete=True, version="1.5.0")]
+    )
+    monkeypatch.setitem(sys.modules, "liteparse", fake)
+    registered: list[object] = []
+    monkeypatch.setattr(local_ocr.atexit, "register", registered.append)
+
+    reader = ocria_page_reader()
+
+    assert registered == [reader.close]
+    registered[0]()
+    assert closed == [True]

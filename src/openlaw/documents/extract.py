@@ -179,6 +179,10 @@ class ExtractedPage(BaseModel):
 
     page_number: int
     text: str
+    #: The PDF text layer was glyph ids, not words, so `text` is empty. Set
+    #: only by `extract_pages`; `openlaw.documents.store` sends these pages
+    #: to OCR. Never stored.
+    garbled: bool = False
 
 
 def extract_pages(data: bytes, content_type: str, settings: Settings) -> tuple[ExtractedPage, ...]:
@@ -300,10 +304,13 @@ def scan_for_crisis(
 #: pypdf emits for a glyph it cannot map).
 _GARBLED_TOKEN = re.compile(r"^/\d+$|[\ufffd\u25a1]")
 
-#: Share of tokens that must be garbled before a page counts as garbled. Real
-#: legal text carries the odd "/1" or "13/2"; a broken font layer is nearly
-#: all glyph ids (the Punjab & Haryana judgment that exposed this: ~95%).
-_GARBLED_SHARE = 0.3
+#: Share of tokens that must be garbled before a page counts as garbled
+#: (strictly more than this). A broken font layer is nearly all glyph ids
+#: (the Punjab & Haryana judgment that exposed this: ~95%), and a page only
+#: partly broken still loses words, so the bar is low: with OCR now local
+#: and free, reading a borderline page again costs little. "13/2" and "r/w"
+#: never count; only a bare "/12" or a replacement character does.
+_GARBLED_SHARE = 0.1
 
 
 def is_garbled_text(text: str) -> bool:
@@ -322,11 +329,11 @@ def is_garbled_text(text: str) -> bool:
     return garbled / len(tokens) > _GARBLED_SHARE
 
 
-def _page_text(text: str | None) -> str:
-    """A page's text, or "" when its text layer is garbled rather than words."""
-    if not text or is_garbled_text(text):
-        return ""
-    return text
+def _pdf_page(page_number: int, text: str | None) -> ExtractedPage:
+    """A page's text, or an empty page marked garbled when it is glyph ids."""
+    if text and is_garbled_text(text):
+        return ExtractedPage(page_number=page_number, text="", garbled=True)
+    return ExtractedPage(page_number=page_number, text=text or "")
 
 
 def _extract_pdf_pages(data: bytes, settings: Settings) -> tuple[ExtractedPage, ...]:
@@ -353,10 +360,10 @@ def _extract_pdf_pages(data: bytes, settings: Settings) -> tuple[ExtractedPage, 
 
     try:
         return tuple(
-            # A garbled page becomes empty, never stored: if no page has real
-            # text, `extract_pages` raises `no_text` and the upload is read by
-            # OCR (openlaw.documents.vision_ocr) instead.
-            ExtractedPage(page_number=index + 1, text=_page_text(reader.pages[index].extract_text()))
+            # A garbled page becomes empty, never stored. If no page has real
+            # text, `extract_pages` raises `no_text` and the whole upload is
+            # OCR'd; otherwise `openlaw.documents.store` OCRs just these pages.
+            _pdf_page(index + 1, reader.pages[index].extract_text())
             for index in range(page_count)
         )
     except Exception as exc:  # noqa: BLE001 -- hostile input, must never crash the caller

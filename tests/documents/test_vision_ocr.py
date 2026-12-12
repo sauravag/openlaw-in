@@ -512,3 +512,114 @@ def test_the_llm_backend_never_touches_ocria_nano(monkeypatch) -> None:
 def test_an_unknown_backend_is_refused_at_configuration() -> None:
     with pytest.raises(ValueError):
         Settings(vaquill_root="/tmp/v", kanoongpt_root="/tmp/k", document_ocr_backend="tesseract")
+
+
+# --- a partly garbled PDF: only the garbled pages go to OCR ------------------
+
+
+_GLYPH_IDS = "□ /1 /2 /3 /4 /5 /4 /6 /7 /8 /9 /4 /5 /10"
+
+
+def _mixed_pdf(monkeypatch, texts: list[str | None]) -> bytes:
+    """A PDF whose page N's text layer is texts[N], or glyph ids where None."""
+    import io
+
+    from pypdf import PdfWriter
+    from pypdf._page import PageObject
+
+    writer = PdfWriter()
+    for _ in texts:
+        writer.add_blank_page(width=595, height=842)
+    buffer = io.BytesIO()
+    writer.write(buffer)
+    layers = iter(texts)
+    monkeypatch.setattr(
+        PageObject, "extract_text", lambda self, *a, **k: next(layers) or _GLYPH_IDS
+    )
+    return buffer.getvalue()
+
+
+class _RecordingOcr:
+    """Renders N fake pages; reads each image as 'OCR of <image>'."""
+
+    def __init__(self, page_count: int, unreadable: set[bytes] = frozenset()) -> None:
+        self.page_count = page_count
+        self.unreadable = unreadable
+        self.read_images: tuple[bytes, ...] = ()
+
+    def as_vision_ocr(self):
+        from openlaw.documents.vision_ocr import VisionOcr
+
+        def render(data, content_type):
+            return tuple(f"img{n}".encode() for n in range(1, self.page_count + 1))
+
+        def read(images):
+            self.read_images = images
+            return tuple(
+                ExtractedPage(page_number=position, text=f"OCR of {image.decode()}")
+                for position, image in enumerate(images, start=1)
+                if image not in self.unreadable
+            )
+
+        return VisionOcr(render=render, read=read)
+
+
+def _pages_with_budget(data, ocr, reserve):
+    from openlaw.db.conversations import Owner
+    from openlaw.documents.store import _pages_for
+
+    return _pages_for(Owner(user_id=None, anon_token="t"), data, "application/pdf", _settings(), ocr, reserve)
+
+
+def test_only_the_garbled_pages_of_a_mixed_pdf_are_read_by_ocr(monkeypatch) -> None:
+    data = _mixed_pdf(monkeypatch, ["Cover letter text.", None, "Schedule of rent.", None])
+    recording = _RecordingOcr(page_count=4)
+    reserved: list[int] = []
+
+    pages = _pages_with_budget(
+        data, recording.as_vision_ocr(), lambda owner, count: reserved.append(count) or True
+    )
+
+    assert recording.read_images == (b"img2", b"img4"), "the text-layer pages are not re-read"
+    assert reserved == [2], "only the pages actually OCR'd are charged"
+    assert [(p.page_number, p.text) for p in pages] == [
+        (1, "Cover letter text."),
+        (2, "OCR of img2"),
+        (3, "Schedule of rent."),
+        (4, "OCR of img4"),
+    ]
+
+
+def test_a_garbled_page_ocr_cannot_read_stays_empty_not_garbage(monkeypatch) -> None:
+    data = _mixed_pdf(monkeypatch, ["Readable page.", None])
+    recording = _RecordingOcr(page_count=2, unreadable={b"img2"})
+
+    pages = _pages_with_budget(data, recording.as_vision_ocr(), None)
+
+    assert [(p.page_number, p.text) for p in pages] == [(1, "Readable page."), (2, "")]
+
+
+def test_with_ocr_off_a_mixed_pdf_keeps_its_readable_pages(monkeypatch) -> None:
+    data = _mixed_pdf(monkeypatch, ["Readable page.", None])
+
+    pages = _pages_with_budget(data, None, None)
+
+    assert [(p.page_number, p.text) for p in pages] == [(1, "Readable page."), (2, "")]
+
+
+def test_a_mixed_pdf_the_budget_cannot_cover_is_refused_whole(monkeypatch) -> None:
+    data = _mixed_pdf(monkeypatch, ["Readable page.", None])
+
+    with pytest.raises(ExtractionError) as raised:
+        _pages_with_budget(data, _RecordingOcr(page_count=2).as_vision_ocr(), lambda owner, count: False)
+
+    assert raised.value.reason == "ocr_budget_exhausted"
+
+
+def test_a_clean_pdf_never_touches_ocr(monkeypatch) -> None:
+    data = _mixed_pdf(monkeypatch, ["Page one.", "Page two."])
+    recording = _RecordingOcr(page_count=2)
+
+    _pages_with_budget(data, recording.as_vision_ocr(), lambda owner, count: pytest.fail("charged"))
+
+    assert recording.read_images == ()

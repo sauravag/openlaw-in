@@ -232,7 +232,7 @@ def _pages_for(
     message that names their problem rather than a silent empty document.
     """
     try:
-        return extract_pages(data, content_type, settings)
+        pages = extract_pages(data, content_type, settings)
     except ExtractionError as error:
         if (
             error.reason != "no_text"
@@ -245,15 +245,65 @@ def _pages_for(
         if not images:
             raise
         if reserve_ocr is not None and not reserve_ocr(owner, len(images)):
-            raise ExtractionError(
-                "ocr_budget_exhausted",
-                "We have read as many scanned pages as we can today. Please "
-                "try again tomorrow, or send a file with selectable text.",
-            )
+            raise _ocr_budget_exhausted()
         pages = ocr.read(images)
         if not pages:
             raise
         return pages
+    return _ocr_garbled_pages(owner, data, content_type, pages, ocr, reserve_ocr)
+
+
+def _ocr_budget_exhausted() -> ExtractionError:
+    return ExtractionError(
+        "ocr_budget_exhausted",
+        "We have read as many scanned pages as we can today. Please "
+        "try again tomorrow, or send a file with selectable text.",
+    )
+
+
+def _ocr_garbled_pages(
+    owner: Owner,
+    data: bytes,
+    content_type: str,
+    pages: tuple[ExtractedPage, ...],
+    ocr: VisionOcr | None,
+    reserve_ocr: "ReserveOcrFn | None",
+) -> tuple[ExtractedPage, ...]:
+    """Read, by OCR, the pages whose text layer was glyph ids.
+
+    A PDF can mix real text pages with pages set in a font that has no
+    character map -- a typed judgment with a scanned annexure, or one
+    court's header font. `extract_pages` keeps the readable pages and
+    returns the others empty and marked `garbled`. Only those are rendered,
+    charged to the OCR budget and read; the readable pages keep their text
+    layer, which is exact. With OCR off, or a page OCR cannot read, the page
+    stays empty -- never the glyph ids.
+
+    A budget that cannot cover them refuses the upload whole, by the same
+    rule as a full scan: half a legal document, summarised confidently, is
+    worse than none.
+    """
+    garbled = [page.page_number for page in pages if page.garbled]
+    if not garbled or ocr is None or content_type not in _OCR_CONTENT_TYPES:
+        return pages
+    rendered = ocr.render(data, content_type)
+    # The renderer can stop early on its byte budget; a page it did not
+    # render stays empty.
+    chosen = [number for number in garbled if number <= len(rendered)]
+    if not chosen:
+        return pages
+    if reserve_ocr is not None and not reserve_ocr(owner, len(chosen)):
+        raise _ocr_budget_exhausted()
+    logger.info("garbled text layer; reading pages by OCR. pages=%d", len(chosen))
+    # `read` numbers the images it is given 1..n; map back to real pages.
+    read = ocr.read(tuple(rendered[number - 1] for number in chosen))
+    recovered = {chosen[page.page_number - 1]: page.text for page in read}
+    return tuple(
+        ExtractedPage(page_number=page.page_number, text=recovered.get(page.page_number, ""))
+        if page.garbled
+        else page
+        for page in pages
+    )
 
 
 def store_document(

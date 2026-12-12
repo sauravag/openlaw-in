@@ -769,6 +769,14 @@ class TestGarbledTextLayer:
     def test_section_and_rule_references_with_slashes_are_not(self) -> None:
         assert not is_garbled_text("Order 7 Rule 11 r/w Section 13/2, see /1 above")
 
+    def test_a_page_just_over_ten_percent_glyph_ids_is_garbled(self) -> None:
+        # 2 glyph ids in 19 tokens: 10.5%.
+        assert is_garbled_text(" ".join(["rent"] * 17 + ["/12", "/7"]))
+
+    def test_exactly_ten_percent_is_not(self) -> None:
+        # 2 glyph ids in 20 tokens: the bar is "more than 10%".
+        assert not is_garbled_text(" ".join(["rent"] * 18 + ["/12", "/7"]))
+
     def test_hindi_is_not(self) -> None:
         assert not is_garbled_text("किसी व्यक्ति को उसके प्राण या दैहिक स्वतंत्रता से वंचित")
 
@@ -804,3 +812,4 @@ def test_a_garbled_page_is_dropped_and_real_pages_kept(monkeypatch: pytest.Monke
     assert [page.page_number for page in pages] == [1, 2], "page numbers are preserved"
     assert pages[0].text == "", "glyph ids are never stored as the document"
     assert "tenant shall pay rent" in pages[1].text
+    assert [page.garbled for page in pages] == [True, False], "marked so OCR can read it"
