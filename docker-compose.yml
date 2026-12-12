@@ -291,6 +291,9 @@ services:
       # to false.
       OPENLAW_REQUIRE_SIGNIN: ${OPENLAW_REQUIRE_SIGNIN:-}
       OPENLAW_ANONYMOUS_QUOTA: ${OPENLAW_ANONYMOUS_QUOTA:-5}
+      # Scanned-page reader: ocria_nano (local, free; the LLM reads only a
+      # page it cannot) or llm (every page to the generator model, paid).
+      OPENLAW_DOCUMENT_OCR_BACKEND: ${OPENLAW_DOCUMENT_OCR_BACKEND:-ocria_nano}
       # OCR page budgets -- an operator spend rail, not a user quota. Free
       # uploads mean a scan is read page by page at the operator's cost, and
       # the burst window is a rate, not a budget. See openlaw.db.ocr_budget.

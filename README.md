@@ -334,14 +334,33 @@ flattering.
 | Quota cost | `max(1, ceil(pages / 5))` units | `openlaw.documents.PAGES_PER_QUOTA_UNIT` |
 | Excerpts reaching the model | at most 6, 1,200 chars each, 12,000 total | `openlaw.documents.context` |
 
-**There is no OCR.** An image is not an accepted content type, and a PDF with
-no extractable text layer is refused with `no_text`. This means the most
-vulnerable upload is the most likely to be refused: someone photographing an
-FIR on a cheap phone gets a refusal, not an answer. That is the deliberate
-choice — a refusal that routes to DLSA/NALSA is honest, where silently
-reading a photograph as an empty document and answering anyway would not be
-— but it is a real coverage gap, not a detail. Adding OCR is a project of its
-own.
+**Scans and photos are read by OCR.** A PDF with no text layer, or a JPEG/PNG
+photo of a document, is rendered to page images and read by
+`OPENLAW_DOCUMENT_OCR_BACKEND`:
+
+- `ocria_nano` (default): [OCRia-nano](https://huggingface.co/llamaindex/OCRia-nano)
+  through [LiteParse](https://github.com/run-llama/liteparse), on CPU, in
+  isolated worker processes. Free, no key, reads English and Hindi. A page it
+  reads as nothing goes to the LLM, so handwriting still gets a chance. The
+  Docker image ships the model; outside Docker run `lit models pull
+  ocria-nano` once, or the API refuses to start and says so.
+- `llm`: every page to `OPENLAW_MODEL_GENERATOR`, one paid image per page.
+
+On 12 pages of real High Court judgments and typeset Hindi
+(`scripts/ocr_bakeoff.py`), OCRia-nano scored word F1 0.97 on clean pages
+and 0.90 on simulated phone photos, against 0.95 and 0.85 for the LLM, at
+~0.25 s a page against ~3.5 s. The LLM's errors were fluent inventions (a
+surname replaced on a clean Hindi page); OCRia-nano's were misread letters.
+`OPENLAW_DOCUMENT_OCR_ENABLED=false` turns OCR off and refuses such uploads
+with `no_text`, as before.
+
+**Licence of the OCR model.** LiteParse is Apache-2.0, but the OCRia-nano
+weights are under the OCRia-nano Model License (based on AI Pubs Open RAIL-M):
+free for research, personal use, and organisations under US$2M in annual
+revenue and under US$2M in total funding; a commercial licence from LlamaIndex
+is needed above those thresholds, or for any product competing with LlamaParse
+or LlamaCloud. A free legal-aid deployment is within it. If yours is not, set
+`OPENLAW_DOCUMENT_OCR_BACKEND=llm`.
 
 **One page-shaped limit governs every format.** `page_count` bounds the page
 cap, the `ceil(pages / 5)` quota charge and the number of encrypted excerpt

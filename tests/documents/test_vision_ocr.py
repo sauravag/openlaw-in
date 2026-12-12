@@ -81,6 +81,12 @@ def _registry() -> ModelRegistry:
 
 
 def _settings(**kwargs: object) -> Settings:
+    """The LLM reader unless a test says otherwise: these tests are about it.
+
+    OCRia-nano, the default backend, has its own tests below and in
+    `test_local_ocr.py`.
+    """
+    kwargs.setdefault("document_ocr_backend", "llm")
     return Settings(
         vaquill_root="/tmp/v", kanoongpt_root="/tmp/k", **kwargs
     )
@@ -389,3 +395,231 @@ class TestAPhotographIsParsedOnlyAsWhatItClaimsToBe:
         assert out is not None
         decoded = Image.open(io.BytesIO(out))
         assert decoded.width * decoded.height <= PHOTO_TARGET_PIXELS
+
+
+def test_a_pdf_with_a_garbled_text_layer_is_read_by_ocr(monkeypatch) -> None:
+    """End to end through the upload seam: glyph ids in, OCR'd text out."""
+    from pypdf import PdfWriter
+    from pypdf._page import PageObject
+
+    monkeypatch.setattr(
+        PageObject, "extract_text", lambda self, *a, **k: "□ /1 /2 /3 /4 /5 /4 /6 /7 /8 /9"
+    )
+    writer = PdfWriter()
+    writer.add_blank_page(width=595, height=842)
+    buffer = __import__("io").BytesIO()
+    writer.write(buffer)
+
+    ocr_read = _fake_ocr(read=lambda images: (ExtractedPage(page_number=1, text="Desh Raj versus State of Haryana"),))
+    pages = _pages_via_ocr(buffer.getvalue(), "application/pdf", _settings(), ocr_read)
+
+    assert [page.text for page in pages] == ["Desh Raj versus State of Haryana"]
+
+# --- OCRia-nano reads first; the LLM only rescues a page it cannot read ----
+
+
+def _ocria_settings(**kwargs: object) -> Settings:
+    return _settings(document_ocr_backend="ocria_nano", **kwargs)
+
+
+class _LocalReader:
+    """A stand-in for OCRia-nano: returns texts in turn, or raises."""
+
+    def __init__(self, *results: str | Exception) -> None:
+        self.results = list(results)
+        self.calls = 0
+
+    def __call__(self, jpeg: bytes) -> str:
+        self.calls += 1
+        result = self.results.pop(0)
+        if isinstance(result, Exception):
+            raise result
+        return result
+
+
+def test_ocria_nano_is_the_default_backend() -> None:
+    assert Settings(vaquill_root="/tmp/v", kanoongpt_root="/tmp/k").document_ocr_backend == "ocria_nano"
+
+
+def test_with_ocria_nano_reading_every_page_no_model_is_paid(monkeypatch) -> None:
+    monkeypatch.setattr(
+        "openlaw.documents.vision_ocr.render_pdf_pages", lambda data, max_pages: (b"a", b"b")
+    )
+    adapter = _Adapter()
+    local = _LocalReader("Page one text.", "Page two text.")
+    ocr = build_ocr_fn(adapter, _registry(), _ocria_settings(), local_reader=local)
+    assert ocr is not None
+
+    pages = ocr.read(ocr.render(b"%PDF-fake", "application/pdf"))
+
+    assert [(page.page_number, page.text) for page in pages] == [(1, "Page one text."), (2, "Page two text.")]
+    assert adapter.calls == [], "the LLM is never called when OCRia-nano read the page"
+
+
+def test_a_page_ocria_nano_reads_as_nothing_goes_to_the_llm(monkeypatch) -> None:
+    monkeypatch.setattr(
+        "openlaw.documents.vision_ocr.render_pdf_pages", lambda data, max_pages: (b"a", b"b")
+    )
+    adapter = _Adapter("Handwriting the LLM could read.")
+    ocr = build_ocr_fn(adapter, _registry(), _ocria_settings(), local_reader=_LocalReader("Printed page.", "   "))
+    assert ocr is not None
+
+    pages = ocr.read(ocr.render(b"%PDF-fake", "application/pdf"))
+
+    assert [page.text for page in pages] == ["Printed page.", "Handwriting the LLM could read."]
+    assert len(adapter.calls) == 1, "only the page OCRia-nano could not read"
+    assert pages[1].page_number == 2, "the rescued page keeps its own number"
+
+
+def test_a_page_ocria_nano_fails_on_goes_to_the_llm(monkeypatch, caplog) -> None:
+    monkeypatch.setattr("openlaw.documents.vision_ocr.render_pdf_pages", lambda data, max_pages: (b"a",))
+    adapter = _Adapter("Rescued.")
+    ocr = build_ocr_fn(adapter, _registry(), _ocria_settings(), local_reader=_LocalReader(RuntimeError("worker died")))
+    assert ocr is not None
+
+    with caplog.at_level(logging.WARNING):
+        pages = ocr.read(ocr.render(b"%PDF-fake", "application/pdf"))
+
+    assert [page.text for page in pages] == ["Rescued."]
+    assert "ocria-nano failed" in " ".join(record.getMessage() for record in caplog.records)
+
+
+def test_a_page_neither_backend_can_read_is_skipped_not_fatal(monkeypatch) -> None:
+    monkeypatch.setattr(
+        "openlaw.documents.vision_ocr.render_pdf_pages", lambda data, max_pages: (b"a", b"b")
+    )
+    adapter = _FailingAdapter()
+    ocr = build_ocr_fn(adapter, _registry(), _ocria_settings(), local_reader=_LocalReader("Readable.", ""))
+    assert ocr is not None
+
+    pages = ocr.read(ocr.render(b"%PDF-fake", "application/pdf"))
+
+    assert [page.text for page in pages] == ["Readable."]
+    assert adapter.calls == 1
+
+
+def test_the_llm_backend_never_touches_ocria_nano(monkeypatch) -> None:
+    monkeypatch.setattr("openlaw.documents.vision_ocr.render_pdf_pages", lambda data, max_pages: (b"a",))
+    local = _LocalReader("should not be used")
+    ocr = build_ocr_fn(_Adapter(), _registry(), _settings(), local_reader=local)
+    assert ocr is not None
+
+    ocr.read(ocr.render(b"%PDF-fake", "application/pdf"))
+
+    assert local.calls == 0
+
+
+def test_an_unknown_backend_is_refused_at_configuration() -> None:
+    with pytest.raises(ValueError):
+        Settings(vaquill_root="/tmp/v", kanoongpt_root="/tmp/k", document_ocr_backend="tesseract")
+
+
+# --- a partly garbled PDF: only the garbled pages go to OCR ------------------
+
+
+_GLYPH_IDS = "□ /1 /2 /3 /4 /5 /4 /6 /7 /8 /9 /4 /5 /10"
+
+
+def _mixed_pdf(monkeypatch, texts: list[str | None]) -> bytes:
+    """A PDF whose page N's text layer is texts[N], or glyph ids where None."""
+    import io
+
+    from pypdf import PdfWriter
+    from pypdf._page import PageObject
+
+    writer = PdfWriter()
+    for _ in texts:
+        writer.add_blank_page(width=595, height=842)
+    buffer = io.BytesIO()
+    writer.write(buffer)
+    layers = iter(texts)
+    monkeypatch.setattr(
+        PageObject, "extract_text", lambda self, *a, **k: next(layers) or _GLYPH_IDS
+    )
+    return buffer.getvalue()
+
+
+class _RecordingOcr:
+    """Renders N fake pages; reads each image as 'OCR of <image>'."""
+
+    def __init__(self, page_count: int, unreadable: set[bytes] = frozenset()) -> None:
+        self.page_count = page_count
+        self.unreadable = unreadable
+        self.read_images: tuple[bytes, ...] = ()
+
+    def as_vision_ocr(self):
+        from openlaw.documents.vision_ocr import VisionOcr
+
+        def render(data, content_type):
+            return tuple(f"img{n}".encode() for n in range(1, self.page_count + 1))
+
+        def read(images):
+            self.read_images = images
+            return tuple(
+                ExtractedPage(page_number=position, text=f"OCR of {image.decode()}")
+                for position, image in enumerate(images, start=1)
+                if image not in self.unreadable
+            )
+
+        return VisionOcr(render=render, read=read)
+
+
+def _pages_with_budget(data, ocr, reserve):
+    from openlaw.db.conversations import Owner
+    from openlaw.documents.store import _pages_for
+
+    return _pages_for(Owner(user_id=None, anon_token="t"), data, "application/pdf", _settings(), ocr, reserve)
+
+
+def test_only_the_garbled_pages_of_a_mixed_pdf_are_read_by_ocr(monkeypatch) -> None:
+    data = _mixed_pdf(monkeypatch, ["Cover letter text.", None, "Schedule of rent.", None])
+    recording = _RecordingOcr(page_count=4)
+    reserved: list[int] = []
+
+    pages = _pages_with_budget(
+        data, recording.as_vision_ocr(), lambda owner, count: reserved.append(count) or True
+    )
+
+    assert recording.read_images == (b"img2", b"img4"), "the text-layer pages are not re-read"
+    assert reserved == [2], "only the pages actually OCR'd are charged"
+    assert [(p.page_number, p.text) for p in pages] == [
+        (1, "Cover letter text."),
+        (2, "OCR of img2"),
+        (3, "Schedule of rent."),
+        (4, "OCR of img4"),
+    ]
+
+
+def test_a_garbled_page_ocr_cannot_read_stays_empty_not_garbage(monkeypatch) -> None:
+    data = _mixed_pdf(monkeypatch, ["Readable page.", None])
+    recording = _RecordingOcr(page_count=2, unreadable={b"img2"})
+
+    pages = _pages_with_budget(data, recording.as_vision_ocr(), None)
+
+    assert [(p.page_number, p.text) for p in pages] == [(1, "Readable page."), (2, "")]
+
+
+def test_with_ocr_off_a_mixed_pdf_keeps_its_readable_pages(monkeypatch) -> None:
+    data = _mixed_pdf(monkeypatch, ["Readable page.", None])
+
+    pages = _pages_with_budget(data, None, None)
+
+    assert [(p.page_number, p.text) for p in pages] == [(1, "Readable page."), (2, "")]
+
+
+def test_a_mixed_pdf_the_budget_cannot_cover_is_refused_whole(monkeypatch) -> None:
+    data = _mixed_pdf(monkeypatch, ["Readable page.", None])
+
+    with pytest.raises(ExtractionError) as raised:
+        _pages_with_budget(data, _RecordingOcr(page_count=2).as_vision_ocr(), lambda owner, count: False)
+
+    assert raised.value.reason == "ocr_budget_exhausted"
+
+
+def test_a_clean_pdf_never_touches_ocr(monkeypatch) -> None:
+    data = _mixed_pdf(monkeypatch, ["Page one.", "Page two."])
+    recording = _RecordingOcr(page_count=2)
+
+    _pages_with_budget(data, recording.as_vision_ocr(), lambda owner, count: pytest.fail("charged"))
+
+    assert recording.read_images == ()

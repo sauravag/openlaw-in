@@ -30,6 +30,10 @@ dependencies = [
     # (`openlaw.documents.page_images`). A self-contained wheel that bundles
     # MuPDF, so the image needs no apt-get; pypdf cannot render pages at all.
     "pymupdf>=1.24",
+    # OCRia-nano, the default scanned-page reader (openlaw.documents.local_ocr).
+    # 2.23 is the first LiteParse that runs OCRia-nano-1.5. Apache-2.0; the
+    # model weights it pulls are under their own licence (see README).
+    "liteparse>=2.23",
     # Decodes and downscales an uploaded photograph
     # (`openlaw.documents.page_images.normalise_photo`). Declared explicitly
     # although the image already had it: Pillow arrived only as an OPTIONAL
