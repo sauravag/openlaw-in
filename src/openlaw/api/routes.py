@@ -786,7 +786,7 @@ def metered_caller(
     # the allowance has refused, so having a key never spends money the
     # operator was offering for free.
     if not decision.allowed:
-        stored = _stored_provider_key(session_factory, settings, user_id)
+        stored = stored_provider_key(session_factory, settings, user_id)
         if stored is not None:
             return MeteredCaller(
                 owner=owner, decision=decision, signup_required=False,
@@ -798,7 +798,7 @@ def metered_caller(
     )
 
 
-def _stored_provider_key(
+def stored_provider_key(
     session_factory: Callable, settings: Settings, user_id: str
 ) -> StoredKey | None:
     """The user's own OpenRouter key, or None if they have none (or it will

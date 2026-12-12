@@ -623,3 +623,49 @@ def test_a_clean_pdf_never_touches_ocr(monkeypatch) -> None:
     _pages_with_budget(data, recording.as_vision_ocr(), lambda owner, count: pytest.fail("charged"))
 
     assert recording.read_images == ()
+
+
+# --- the LLM fallback can be rebound to another key, sharing OCRia-nano ------
+
+
+def test_rebinding_the_llm_reuses_the_same_local_reader(monkeypatch) -> None:
+    from openlaw.documents.vision_ocr import with_llm
+
+    monkeypatch.setattr("openlaw.documents.vision_ocr.render_pdf_pages", lambda data, max_pages: (b"a",))
+    local = _LocalReader("", )
+    operator, user = _Adapter("operator"), _Adapter("user's own key")
+    base = build_ocr_fn(operator, _registry(), _ocria_settings(), local_reader=local)
+    assert base is not None
+
+    rebound = with_llm(base, _ocria_settings(), user, _registry())
+    assert rebound is not None
+    pages = rebound.read(rebound.render(b"%PDF-fake", "application/pdf"))
+
+    assert [page.text for page in pages] == ["user's own key"]
+    assert operator.calls == [] and len(user.calls) == 1
+    assert rebound.local_reader is local, "no second OCRia-nano worker pool"
+
+
+def test_rebinding_to_no_llm_leaves_ocria_nano_alone(monkeypatch) -> None:
+    from openlaw.documents.vision_ocr import with_llm
+
+    monkeypatch.setattr("openlaw.documents.vision_ocr.render_pdf_pages", lambda data, max_pages: (b"a", b"b"))
+    operator = _Adapter("operator")
+    base = build_ocr_fn(operator, _registry(), _ocria_settings(), local_reader=_LocalReader("Read.", ""))
+    assert base is not None
+
+    rebound = with_llm(base, _ocria_settings(), None, None)
+    assert rebound is not None
+    pages = rebound.read(rebound.render(b"%PDF-fake", "application/pdf"))
+
+    assert [page.text for page in pages] == ["Read."], "the unreadable page is skipped"
+    assert operator.calls == [], "nobody's model is paid"
+
+
+def test_the_llm_backend_with_no_llm_has_no_ocr() -> None:
+    from openlaw.documents.vision_ocr import with_llm
+
+    base = build_ocr_fn(_Adapter(), _registry(), _settings())
+    assert base is not None
+
+    assert with_llm(base, _settings(), None, None) is None

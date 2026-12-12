@@ -64,7 +64,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from openlaw.api.refusal import EXTRACTION_REFUSAL_KEYS, raise_refusal
-from openlaw.api.routes import caller_owner, free_caller
+from openlaw.api.routes import caller_owner, free_caller, stored_provider_key
 from openlaw.api.schemas import (
     ConversationDocumentCard,
     ConversationTurnCard,
@@ -79,6 +79,9 @@ from openlaw.api.schemas import (
 )
 from openlaw.api.turns import durable_audit, durable_ocr_reserve
 from openlaw.config import Settings
+from openlaw.answers.byok import build_user_llm
+from openlaw.db.quota import period_for, remaining_quota
+from openlaw.documents.vision_ocr import VisionOcr, with_llm
 from openlaw.db.conversations import (
     AccessDenied,
     Owner,
@@ -239,6 +242,50 @@ def _require_room_for_another_document(
         raise_refusal("too_many_documents", "", None, language)
 
 
+def _ocr_for_upload(
+    request: Request, settings: Settings, session_factory: Callable, owner: Owner
+) -> VisionOcr | None:
+    """The OCR for this upload: whose key pays when OCRia-nano cannot read a page.
+
+    OCRia-nano reads locally and costs nobody anything. A page it cannot
+    read goes to an LLM, and that follows the rule a question follows
+    (`routes.metered_caller`): the operator's key while the person still has
+    free questions, their own OpenRouter key once those are spent, and no
+    LLM at all if they have spent them and added no key -- the page is then
+    skipped rather than billed to the operator.
+
+    Read-only: checking the allowance spends nothing, and uploading never
+    costs a question. Mode A, an anonymous caller, or quota switched off all
+    keep the operator's OCR unchanged.
+
+    The user's model was chosen for structured answers and may not take
+    images; then its OCR call fails for that page, which is skipped -- the
+    same outcome as having no key, and never the operator's cost.
+    """
+    base: VisionOcr | None = getattr(request.app.state, "ocr_fn", None)
+    if base is None or not settings.quota_enabled or owner.user_id is None:
+        return base
+    with session_factory() as session:
+        remaining = remaining_quota(
+            session,
+            owner.user_id,
+            settings.free_questions,
+            settings.quota_enabled,
+            period_for(settings.quota_period),
+        )
+    if remaining > 0:
+        return base
+    stored = stored_provider_key(session_factory, settings, owner.user_id)
+    if stored is None:
+        return with_llm(base, settings, None, None)
+    llm = build_user_llm(
+        api_key=stored.api_key,
+        model=stored.model,
+        supports_reasoning=stored.supports_reasoning,
+    )
+    return with_llm(base, settings, llm.adapter, llm.registry)
+
+
 @router.post("/documents", response_model=DocumentSummary, status_code=201)
 def upload_document(
     request: Request,
@@ -357,7 +404,7 @@ def _store_and_summarise(
             document = store_document(
                 session, owner, conversation_id, filename, content_type, data,
                 settings, durable_audit(session_factory),
-                ocr_fn=getattr(request.app.state, "ocr_fn", None),
+                ocr_fn=_ocr_for_upload(request, settings, session_factory, owner),
                 reserve_ocr=durable_ocr_reserve(session_factory, settings),
             )
         except ExtractionError as error:
