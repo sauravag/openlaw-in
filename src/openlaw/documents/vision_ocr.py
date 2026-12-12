@@ -107,19 +107,93 @@ class VisionOcr:
     read: ReadFn
 
 
+#: Reads one rendered page to text. Raises on failure; "" means it saw nothing.
+PageReader = Callable[[bytes], str]
+
+
+def _llm_page_reader(adapter: LLMAdapter, registry: ModelRegistry) -> PageReader:
+    """One paid model call per page, on the GENERATOR model."""
+
+    def read_page(jpeg: bytes) -> str:
+        completion = adapter.complete(
+            model=registry.for_role(ModelRole.GENERATOR),
+            system=OCR_SYSTEM_PROMPT,
+            messages=[
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": "Transcribe this page."},
+                        {"type": "image_url", "image_url": {"url": as_data_uri(jpeg)}},
+                    ],
+                }
+            ],
+            output_schema=None,
+            max_tokens=MAX_OCR_TOKENS_PER_PAGE,
+        )
+        return completion.text
+
+    return read_page
+
+
+def _read_with(primary: tuple[str, PageReader], fallback: PageReader | None, number: int, jpeg: bytes) -> str:
+    """Read one page with `primary`; hand it to `fallback` if that reads nothing.
+
+    Never raises: a page nobody can read is skipped, not fatal -- four
+    readable pages of a five-page notice is still help.
+    """
+    name, read_page = primary
+    try:
+        text = read_page(jpeg).strip()
+    except Exception as error:  # noqa: BLE001 -- one page, not the upload
+        logger.warning(
+            "%s failed for one page. page=%d error_type=%s", name, number, type(error).__name__
+        )
+        text = ""
+    if text or fallback is None:
+        return text
+    try:
+        return fallback(jpeg).strip()
+    except Exception as error:  # noqa: BLE001 -- one page, not the upload
+        logger.warning(
+            "ocr failed for one page; continuing. page=%d error_type=%s", number, type(error).__name__
+        )
+        return ""
+
+
 def build_ocr_fn(
-    adapter: LLMAdapter, registry: ModelRegistry, settings: Settings
+    adapter: LLMAdapter,
+    registry: ModelRegistry,
+    settings: Settings,
+    *,
+    local_reader: PageReader | None = None,
 ) -> VisionOcr | None:
     """Return the OCR fallback, or None when it is switched off.
 
-    Uses the GENERATOR role rather than a role of its own: the provider that
-    answers questions is the provider that reads documents, so an operator
-    configures one model and a deployment never needs a second key. A
-    text-only generator simply returns nothing useful, which degrades to the
-    existing refusal rather than breaking the upload.
+    `settings.document_ocr_backend` picks the reader. `ocria_nano` (the
+    default) reads every page locally and only a page it reads as nothing
+    reaches the LLM, so a typed notice costs nothing and a handwritten
+    page still gets read. `llm` is the original path: every page to the
+    GENERATOR model -- the provider that answers questions is the provider
+    that reads documents, so it needs no second key.
+
+    `local_reader` is for tests; production builds OCRia-nano here, and a
+    missing install raises `OcrBackendUnavailable` at startup rather than
+    quietly billing every page to the LLM.
     """
     if not settings.document_ocr_enabled:
         return None
+
+    llm = _llm_page_reader(adapter, registry)
+    if settings.document_ocr_backend == "ocria_nano":
+        if local_reader is None:
+            from openlaw.documents.local_ocr import ocria_page_reader
+
+            local_reader = ocria_page_reader()
+        primary: tuple[str, PageReader] = ("ocria-nano", local_reader)
+        fallback: PageReader | None = llm
+    else:
+        # Named so a failure logs the line operators already grep for.
+        primary, fallback = ("ocr", llm), None
 
     def render(data: bytes, content_type: str) -> tuple[bytes, ...]:
         if content_type.startswith("image/"):
@@ -128,48 +202,18 @@ def build_ocr_fn(
         return render_pdf_pages(data, settings.max_document_pages)
 
     def read(images: tuple[bytes, ...]) -> tuple[ExtractedPage, ...]:
-        if not images:
-            return ()
-
-        pages: list[ExtractedPage] = []
-        for number, jpeg in enumerate(images, start=1):
-            try:
-                completion = adapter.complete(
-                    model=registry.for_role(ModelRole.GENERATOR),
-                    system=OCR_SYSTEM_PROMPT,
-                    messages=[
-                        {
-                            "role": "user",
-                            "content": [
-                                {"type": "text", "text": "Transcribe this page."},
-                                {
-                                    "type": "image_url",
-                                    "image_url": {"url": as_data_uri(jpeg)},
-                                },
-                            ],
-                        }
-                    ],
-                    output_schema=None,
-                    max_tokens=MAX_OCR_TOKENS_PER_PAGE,
-                )
-            except Exception as error:  # noqa: BLE001 -- one page, not the upload
-                logger.warning(
-                    "ocr failed for one page; continuing. page=%d error_type=%s",
-                    number,
-                    type(error).__name__,
-                )
-                continue
-            text = completion.text.strip()
-            if text:
-                pages.append(
-                    ExtractedPage(page_number=number, text=text[:MAX_PAGE_CHARS])
-                )
-
-        logger.info(
-            "ocr read a scanned document. pages_rendered=%d pages_read=%d",
-            len(images),
-            len(pages),
+        pages = tuple(
+            ExtractedPage(page_number=number, text=text[:MAX_PAGE_CHARS])
+            for number, jpeg in enumerate(images, start=1)
+            if (text := _read_with(primary, fallback, number, jpeg))
         )
-        return tuple(pages)
+        if images:
+            logger.info(
+                "ocr read a scanned document. backend=%s pages_rendered=%d pages_read=%d",
+                settings.document_ocr_backend,
+                len(images),
+                len(pages),
+            )
+        return pages
 
     return VisionOcr(render=render, read=read)
