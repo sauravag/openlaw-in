@@ -89,6 +89,30 @@ def _rendered_pixels(page: "pymupdf.Page") -> int:
 
 
 
+def render_page(page: "pymupdf.Page", page_number: int) -> bytes | None:
+    """One page as an OCR-ready JPEG, or None if it cannot or should not be.
+
+    The single definition of how a page is turned into an image for OCR --
+    resolution, quality and the size guards below -- shared by
+    `render_pdf_pages` and by the tribunal pipeline, which renders only the
+    pages whose text layer is missing or garbled.
+    """
+    try:
+        if _rendered_pixels(page) > MAX_OCR_PAGE_PIXELS:
+            logger.warning(
+                "skipping an implausibly large page before rendering it. "
+                "page=%d pixels=%d limit=%d",
+                page_number,
+                _rendered_pixels(page),
+                MAX_OCR_PAGE_PIXELS,
+            )
+            return None
+        jpeg = page.get_pixmap(dpi=OCR_DPI).tobytes("jpeg", jpg_quality=OCR_JPEG_QUALITY)
+    except Exception:  # noqa: BLE001 -- one bad page, not a bad file
+        return None
+    return jpeg if len(jpeg) <= MAX_OCR_IMAGE_BYTES else None
+
+
 def render_pdf_pages(data: bytes, max_pages: int) -> tuple[bytes, ...]:
     """Return up to `max_pages` pages of `data` as JPEG bytes.
 
@@ -116,22 +140,8 @@ def render_pdf_pages(data: bytes, max_pages: int) -> tuple[bytes, ...]:
     total_bytes = 0
     with document:
         for index in range(min(document.page_count, max(max_pages, 0))):
-            try:
-                page = document[index]
-                if _rendered_pixels(page) > MAX_OCR_PAGE_PIXELS:
-                    logger.warning(
-                        "skipping an implausibly large page before rendering it. "
-                        "page=%d pixels=%d limit=%d",
-                        index + 1,
-                        _rendered_pixels(page),
-                        MAX_OCR_PAGE_PIXELS,
-                    )
-                    continue
-                pixmap = page.get_pixmap(dpi=OCR_DPI)
-                jpeg = pixmap.tobytes("jpeg", jpg_quality=OCR_JPEG_QUALITY)
-            except Exception:  # noqa: BLE001 -- one bad page, not a bad file
-                continue
-            if len(jpeg) > MAX_OCR_IMAGE_BYTES:
+            jpeg = render_page(document[index], index + 1)
+            if jpeg is None:
                 continue
             if total_bytes + len(jpeg) > MAX_OCR_TOTAL_BYTES:
                 logger.warning(
