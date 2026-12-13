@@ -20,7 +20,7 @@ behind them.
 What I want:
 - Corpus: statutes + the Supreme Court (the national minimum, ~4.2 GiB),
   plus the High Court for: <STATE, e.g. Karnataka -- or "every court" for
-  all 25, which is ~111 GiB of download and ~306 GB of disk>.
+  all 25, which is ~111 GiB of download and ~307 GB of disk>.
 - Mode A: no account, no sign-in, no quota. That is the default.
 
 Non-negotiables, each explained in the README:
@@ -157,8 +157,8 @@ Stated plainly, because a legal tool that overstates its coverage is dangerous:
   resolve. `openlaw.index.validation.citation_url` is the single rule: a
   government `http(s)` URL is official; otherwise only an https URL on Vaquill's
   own host is accepted, as unofficial; otherwise the passage is never shown.
-  The published Hugging Face dataset still holds the earlier 961,136-point
-  collection until it is re-exported.
+  The published Hugging Face dataset was re-exported with all 1,098,577 on
+  2026-12-13.
 - `sc_judgments_v1` (Supreme Court judgments, built by this project) is held to
   a stricter standard: every chunk that cannot resolve a government URL is
   dropped before indexing (`scripts/build_sc_index.py`), so any violation found
@@ -719,7 +719,7 @@ building a tenant-rights tool in Bengaluru needs 2.8M Bombay judgments.
 
 | Slice | Points | Download | Qdrant on disk |
 |---|---|---|---|
-| `acts_india_v1` — legislation and regulator instruments | 961,136 | 2.6 GiB | 7.8 GB |
+| `acts_india_v1` — legislation and regulator instruments | 1,098,577 | 2.9 GiB | 9.0 GB |
 | `sc_judgments_v1` — Supreme Court | 371,247 | 1.6 GiB | 4.6 GB |
 | `hc_judgments_v1/punjab-and-haryana` — Punjab, Haryana, Chandigarh UT | 1,845,344 | 5.5 GiB | ~17 GB |
 | `hc_judgments_v1/delhi` — NCT of Delhi | 1,053,138 | 3.9 GiB | ~10 GB |
@@ -746,7 +746,7 @@ building a tenant-rights tool in Bengaluru needs 2.8M Bombay judgments.
 | `hc_judgments_v1/manipur` — Manipur | 39,432 | 0.1 GiB | ~0.4 GB |
 | `hc_judgments_v1/meghalaya` — Meghalaya | 25,554 | 0.1 GiB | ~0.2 GB |
 | `hc_judgments_v1/sikkim` — Sikkim | 11,389 | 0.04 GiB | ~0.1 GB |
-| **everything** | **32,744,799** | **111 GiB** | **~306 GB** |
+| **everything** | **32,882,240** | **111 GiB** | **~307 GB** |
 
 Download sizes are zstd-compressed parquet with float16 dense vectors,
 extrapolated from a measured 3,000-point sample of each slice. The Qdrant
@@ -765,7 +765,7 @@ machine; `sc_judgments_v1`
 is embedded locally with the same open-weight model, so it costs GPU time
 rather than money;
 and you need the two upstream datasets on disk first (see `.env.example` for
-their own size and licences) on top of the ~306 GB the finished index occupies.
+their own size and licences) on top of the ~307 GB the finished index occupies.
 Path 1 exists precisely so that nobody has to repeat this.
 
 Publishing a corpus you built is `scripts/export_corpus.py` — see
@@ -1020,8 +1020,8 @@ and the web frontend -- in one command. It does **not** bring up a working
 corpus. Be clear-eyed about what that means before you start:
 
 - **The corpus does not ship in an image, but it is downloadable.** It is
-  **32,744,799 vectors** across `acts_india_v1` + `sc_judgments_v1` +
-  `hc_judgments_v1`, occupying **~306 GB** of Qdrant storage. Two ways to get
+  **32,882,240 vectors** across `acts_india_v1` + `sc_judgments_v1` +
+  `hc_judgments_v1`, occupying **~307 GB** of Qdrant storage. Two ways to get
   it, both covered in "Step one: choose a corpus" above:
   **`python scripts/fetch_corpus.py`** downloads prebuilt shards from a
   Hugging Face dataset (from 4.2 GiB for the national minimum up to 111 GiB

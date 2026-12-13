@@ -29,7 +29,7 @@ size_categories:
 > Nothing in this repository uploads anything — publishing needs the
 > publisher's own Hugging Face credentials and is their decision.
 
-Embedded, retrieval-ready Indian primary law: **32,744,799 chunks** of
+Embedded, retrieval-ready Indian primary law: **32,882,240 chunks** of
 legislation, regulator instruments, Supreme Court judgments and nineteen High
 Courts' judgments, with dense and sparse vectors, published as zstd parquet
 shards. It exists so that running OpenLaw.in — a free, open-source legal-aid
@@ -113,13 +113,15 @@ Stated plainly, because CC BY 4.0 requires it:
    BM25-saturated, 47.6% raw term counts), which makes hybrid search score a
    raw-count chunk roughly 7× higher than a comparable BM25 chunk for
    reasons unrelated to relevance.
-5. For statutes, **137,441 provisions (12.5%) with no resolvable government
-   URL were excluded** from the published collection. Every one is a
-   regulator instrument (`jurisdiction: "regulatory"`) — MCA notifications,
-   Law Commission reports and similar — published upstream without a stable
-   government URL. Nothing was deleted from anyone's data; those provisions
-   are simply not in this retrieval collection, because a chunk that cannot
-   be cited must never be shown to a citizen as a source.
+5. For statutes, **every upstream provision is included (1,098,577)**, but
+   **183,921 (16.7%) have no government web page** upstream: all MCA
+   notifications (whose `source_url` is a bare id such as `14300`), most
+   Ministry of Law & Justice / Law Commission material, TRAI tariff orders,
+   CBIC instruments, and the rules of IBBI, GST AAR, CAT, APTEL and TDSAT.
+   These are cited by the PDF Vaquill hosts (`pdf_url`, on
+   `acts-india.vaquill.ai`) and must be presented as **an unofficial copy,
+   not the government's own text**. Earlier releases (961,136 points)
+   excluded 137,441 of them and shipped MCA's with a non-URL `source_url`.
 
 ---
 
@@ -161,7 +163,7 @@ search scores wrongly — silently, with no error anywhere.
 
 | Slice | Where its law binds | Points | Download | Qdrant on disk |
 |---|---|---|---|---|
-| `acts_india_v1` | All of India | 961,136 | 2.6 GiB | 7.8 GB |
+| `acts_india_v1` | All of India | 1,098,577 | 2.9 GiB | 9.0 GB |
 | `sc_judgments_v1` | All of India | 371,247 | 1.6 GiB | 4.6 GB |
 | `hc_judgments_v1/punjab-and-haryana` | Punjab, Haryana, Chandigarh UT | 1,845,344 | 5.5 GiB | ~17 GB |
 | `hc_judgments_v1/delhi` | NCT of Delhi | 1,053,138 | 3.9 GiB | ~10 GB |
@@ -188,7 +190,7 @@ search scores wrongly — silently, with no error anywhere.
 | `hc_judgments_v1/manipur` | Manipur | 39,432 | 0.1 GiB | ~0.4 GB |
 | `hc_judgments_v1/meghalaya` | Meghalaya | 25,554 | 0.1 GiB | ~0.2 GB |
 | `hc_judgments_v1/sikkim` | Sikkim | 11,389 | 0.04 GiB | ~0.1 GB |
-| **Total** | | **32,744,799** | **111 GiB** | **~306 GB** |
+| **Total** | | **32,882,240** | **111 GiB** | **~307 GB** |
 
 Download sizes are extrapolated from a measured 3,000-point sample of each
 slice; the Qdrant figures are what each collection actually occupies once
@@ -299,9 +301,9 @@ dangerous.
   and the State Commissions).
 - **Retrieval coverage is not corpus coverage.** 1,786,868 more judgments
   exist as extracted text upstream than are embedded here.
-- **12.5% of upstream statute provisions are absent** — the 137,441
-  regulator instruments with no resolvable government URL (see "What changed
-  from upstream").
+- **16.7% of statute provisions cite an unofficial copy** — the 183,921
+  regulator instruments with no government web page, cited by Vaquill's
+  hosted PDF (see "What changed from upstream").
 
 ### Correctness and safety
 
@@ -330,18 +332,22 @@ dangerous.
   half as absent.
 - **Hindi strings in the application have had no native-speaker review**;
   treat Hindi crisis routing as unverified rather than tested.
-- **The 12.5% statute gap means a consumer must filter on `source_url`.**
-  Any system built on `acts_india_v1` should exclude chunks without a
-  resolvable government URL before showing or citing them. OpenLaw.in does
-  this; a naive consumer of these shards would not.
+- **A consumer must decide what each statute chunk cites.** `source_url` is
+  a government `http(s)` URL for 914,656 chunks and is blank or a bare id for
+  the other 183,921, whose only link is `pdf_url` on `acts-india.vaquill.ai`.
+  Cite that as an unofficial copy and say so; never present it as the
+  official text, and never cite a `source_url` that is not an http(s) URL.
+  OpenLaw.in does this in `openlaw.index.validation.citation_url`; a naive
+  consumer of these shards would not.
 
 ### Not published here
 
 `acts_india` — the upstream publisher's own 1,098,577-point Qdrant snapshot,
-carrying **their** vectors — is deliberately **not** redistributed. Only
-`acts_india_v1`, this project's citable-only derivative with rebuilt sparse
-vectors, is. Restore the original from the publisher's own mirror if you
-want it.
+carrying **their** vectors and their original (mixed-scheme) sparse vectors
+— is not redistributed as such. `acts_india_v1` is: every one of its
+provisions, with the publisher's dense vectors (CC BY 4.0, attributed above)
+and this project's rebuilt BM25 sparse vectors. Restore the original from
+the publisher's own mirror if you want it.
 
 ---
 

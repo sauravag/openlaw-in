@@ -1,8 +1,8 @@
 {
   "_comment": "Root of trust for scripts/fetch_corpus.py. `revision` is a Hugging Face commit hash or release tag; `manifests` maps each target key to the SHA-256 of its manifest.json, as printed by scripts/export_corpus.py. Fill both from the publisher's release notes in a reviewed commit. Empty means fetch_corpus.py refuses to download.",
-  "revision": "846be55d91996a3039a489b645fb9d0b46ff63dd",
+  "revision": "2a603d75fdceb0fccaf83436bb17a0048b1582e1",
   "manifests": {
-    "acts_india_v1": "a9aaa28e7226a31942ca301a9219249403b8d5fd56afd2e85b71341aa80cff8c",
+    "acts_india_v1": "1cb1140d2cf5d4a45c1a410357d559aeb1be64fe3caeccf61ea85297dfcad5c4",
     "sc_judgments_v1": "4f1d1e6413848c33b3e6e2ec5e04ba638cc55fecd3740dba7205a06170aa844c",
     "hc_judgments_v1/punjab-and-haryana": "7292885f86204be793f46e240ab8e685e06c3340e0c218ceb8e6deaec47b7d3d",
     "hc_judgments_v1/delhi": "e97bec84149c3c7b927a554e036fe61c12244fe817c4632ed863492b65720b35",
