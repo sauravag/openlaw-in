@@ -74,11 +74,17 @@ def _done(out: Path) -> set[str]:
     return {json.loads(line)["source_url"] for line in path.read_text().splitlines() if line.strip()}
 
 
-def _process(client: _Client, ocr: PageReader, record: DecisionRecord, out: Path) -> dict[str, Any]:
+def _process(
+    client: _Client, ocr: PageReader, record: DecisionRecord, out: Path, seen: set[str]
+) -> dict[str, Any]:
     started = time.perf_counter()
     data = client.get(pdf_fetch_url(record.source_url)).content
     fetched = time.perf_counter()
     sha = hashlib.sha256(data).hexdigest()
+    if sha in seen:
+        # The same order, published again under a connected case: one
+        # decision, recorded as a pointer, never extracted or counted twice.
+        return {**asdict(record), "duplicate_of": sha}
     (out / "raw" / f"{sha}.pdf").write_bytes(data)
     extracted = extract_decision_text(data, ocr)
     (out / "text" / f"{sha}.txt").write_text(extracted.text)
@@ -95,12 +101,14 @@ def _process(client: _Client, ocr: PageReader, record: DecisionRecord, out: Path
     }
 
 
-def _summary(rows: list[dict[str, Any]], blocked: str | None) -> dict[str, Any]:
+def _summary(all_rows: list[dict[str, Any]], blocked: str | None) -> dict[str, Any]:
+    rows = [row for row in all_rows if not row.get("duplicate_of")]
     pages = sum(row["page_count"] for row in rows)
     ocr = sum(len(row["ocr_pages"]) for row in rows)
     extract_seconds = sum(row["extract_seconds"] for row in rows)
     return {
         "decisions": len(rows),
+        "duplicate_listings": len(all_rows) - len(rows),
         "blocked": blocked,
         "pages": pages,
         "pages_per_decision_median": statistics.median(r["page_count"] for r in rows) if rows else 0,
@@ -125,8 +133,10 @@ def run_pilot(
     for sub in ("raw", "text"):
         (out / sub).mkdir(parents=True, exist_ok=True)
     done = _done(out)
+    previous = [json.loads(line) for line in (out / "decisions.jsonl").read_text().splitlines()] if (out / "decisions.jsonl").exists() else []
+    seen = {row["sha256"] for row in previous if row.get("sha256")}
+    unique = len(seen)
     log_path = out / "decisions.jsonl"
-    new_rows: list[dict[str, Any]] = []
     blocked: str | None = None
 
     try:
@@ -134,7 +144,7 @@ def run_pilot(
         for year, month in _months_back(start, max_months):
             from_date, to_date = _month_range(year, month)
             for tribunal in tribunals:
-                if len(done) >= target:
+                if unique >= target:
                     raise _TargetReached
                 fields = {
                     "schemeNameDrtId": tribunal.id,
@@ -146,20 +156,24 @@ def run_pilot(
                     client.post_form(DRAT_ORDERS_ENDPOINT, fields).json(), tribunal.id, tribunal.name
                 )
                 for record in records:
-                    if len(done) >= target:
+                    if unique >= target:
                         raise _TargetReached
                     if record.source_url in done:
                         continue
                     try:
-                        row = _process(client, ocr, record, out)
+                        row = _process(client, ocr, record, out, seen)
                     except ValueError as error:
                         logger.warning("skipping a decision. url=%s reason=%s", record.source_url, error)
                         continue
                     with log_path.open("a") as log:
                         log.write(json.dumps(row, ensure_ascii=False) + "\n")
                     done.add(record.source_url)
-                    new_rows.append(row)
-                    logger.info("[Tool] %d/%d %s %s pages=%d ocr=%d", len(done), target, tribunal.name, record.diary_number, row["page_count"], len(row["ocr_pages"]))
+                    if row.get("duplicate_of"):
+                        logger.info("[Tool] duplicate listing of %s: %s", row["duplicate_of"][:12], record.diary_number)
+                        continue
+                    seen.add(row["sha256"])
+                    unique += 1
+                    logger.info("[Tool] %d/%d %s %s pages=%d ocr=%d", unique, target, tribunal.name, record.diary_number, row["page_count"], len(row["ocr_pages"]))
     except _TargetReached:
         pass
     except HostBlocked as error:

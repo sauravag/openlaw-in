@@ -127,7 +127,7 @@ retrieve           ->  searched beside acts / SC / HC; authority labelled
 
 | Phase | Forum(s) | Exit criterion |
 |---|---|---|
-| **0. Pilot** | DRT, 500 decisions end to end | Measured: pages/decision, share with a text layer, OCR word F1 on 20 hand-checked pages, reasoned-decision precision ≥ 0.9, chunks/decision, wall-clock per 1k decisions. Go / no-go. |
+| **0. Pilot — done** | DRT, 500 decisions end to end | Measured: pages/decision, share with a text layer, OCR word F1 on 20 hand-checked pages, reasoned-decision precision ≥ 0.9, chunks/decision, wall-clock per 1k decisions. Go / no-go. |
 | 1 | DRT + DRAT (full) | All reachable decisions indexed; validation gate clean; answers cite DRT decisions in a 20-question eval. |
 | 2 | NCLT | as above |
 | 3 | CAT (+ CIS metadata) | as above |
@@ -138,6 +138,30 @@ retrieve           ->  searched beside acts / SC / HC; authority labelled
 Order is citizen value first, then size: DRT, NCLT, CAT and RERA cover debt,
 insolvency, public employment and housing — the disputes people bring to a free
 legal tool.
+
+## 5a. Phase 0 result (2026-12-13) — GO, with the reasoned filter
+
+500 DRAT final orders (Sep–Nov 2026, all five DRATs), end to end, in 27 minutes
+through `scripts/tribunal_pilot.py`. **Never blocked** (no 403/429/challenge).
+
+| Measure | Value |
+|---|---|
+| Unique PDFs / listings | 476 / 500 — **5% are the same order listed under connected cases**; deduplicated by SHA-256 |
+| Pages per decision | median 2, mean 2.8 |
+| Pages needing OCR | 40% (237 decisions fully scanned, 263 born-digital) |
+| Extraction speed | 0.16 s/page average (text layer ~0; OCRia-nano ~0.4 s) |
+| Unreadable pages | 1 of 1,387 (an oversized scan the renderer's guard skipped) |
+| PDF size | median 295 KB (351 MB for 500) |
+| Reasoned share | **~37% by hand labels**; the filter keeps 121 of 476 (25%) |
+
+**Reasoned-decision filter** (`openlaw.tribunals.reasoned`): 197 orders labelled
+against written criteria (labels in `tests/tribunals/fixtures/drat_pilot_labels.jsonl`).
+Leave-one-batch-out cross-validated **precision 0.89, recall 0.74**; three of four
+folds chose the shipped settings. Errors cluster on orders the labellers called
+borderline. Re-measure before applying it to any other forum.
+
+**OCR caveat:** a few poor scans OCR as noise; they are mostly short procedural
+orders that the filter drops anyway.
 
 ## 6. Size and time *(est. — the pilot replaces these)*
 

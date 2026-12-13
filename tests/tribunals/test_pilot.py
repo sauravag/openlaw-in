@@ -27,7 +27,9 @@ def _pdf(text: str | None) -> bytes:
 class _FakeDrt:
     """Registry -> one DRAT with orders in one month -> PDFs."""
 
-    def __init__(self, blocked_after: int | None = None) -> None:
+    def __init__(self, blocked_after: int | None = None, shared_pdf: str | None = None) -> None:
+        self.shared_pdf = shared_pdf
+        self.pdfs: dict[str, bytes] = {}
         self.orders = json.loads((FIXTURES / "drat_final_orders.json").read_text())
         self.requests: list[str] = []
         self.blocked_after = blocked_after
@@ -44,7 +46,15 @@ class _FakeDrt:
         self.requests.append(url)
         if self.blocked_after is not None and sum(1 for r in self.requests if "view-pdf" in r) > self.blocked_after:
             raise HostBlocked("cis.drt.gov.in", "HTTP 403")
-        return httpx.Response(200, content=_pdf(None))
+        # A distinct scanned document per URL, unless the test says two
+        # listings share one. Cached: pymupdf writes a fresh id on every save.
+        key = self.shared_pdf or url
+        if key not in self.pdfs:
+            document = pymupdf.open()
+            document.new_page(width=595, height=842)
+            document.set_metadata({"title": key[-40:]})
+            self.pdfs[key] = document.tobytes()
+        return httpx.Response(200, content=self.pdfs[key])
 
 
 def test_it_collects_decisions_and_measures_them(tmp_path: Path) -> None:
@@ -78,3 +88,15 @@ def test_a_block_stops_the_pilot_and_is_reported(tmp_path: Path) -> None:
     assert report["blocked"] == "cis.drt.gov.in blocked the crawler: HTTP 403"
     assert report["decisions"] == 1
     assert json.loads((tmp_path / "report.json").read_text())["blocked"]
+
+
+def test_one_pdf_listed_twice_is_one_decision(tmp_path: Path) -> None:
+    """The same order is published under each connected case (5% of the pilot)."""
+    report = run_pilot(_FakeDrt(shared_pdf="same order"), lambda image: "TEXT", tmp_path, target=10, start=(2025, 10), max_months=1)
+
+    lines = [json.loads(line) for line in (tmp_path / "decisions.jsonl").read_text().splitlines()]
+    originals = [line for line in lines if not line.get("duplicate_of")]
+    assert len(originals) == 1
+    assert all(line["duplicate_of"] == originals[0]["sha256"] for line in lines if line.get("duplicate_of"))
+    assert report["decisions"] == 1 and report["duplicate_listings"] == len(lines) - 1
+    assert len(list((tmp_path / "raw").iterdir())) == 1
