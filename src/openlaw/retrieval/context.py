@@ -61,6 +61,10 @@ class RetrievedChunk(BaseModel):
     decision_date: str | None = None
     judges: tuple[str, ...] = ()
     headnote: str | None = None
+    #: False when `source_url` is the copy Vaquill hosts rather than a
+    #: government page (`openlaw.index.validation.citation_url`), so the
+    #: reader is told so rather than shown a private mirror as the official text.
+    official_source: bool = True
     #: Defaults to BINDING because every chunk retrieval can produce without
     #: knowing a jurisdiction genuinely binds: statutes are already scoped by
     #: `state`, the Supreme Court binds nationwide, and an unscoped query

@@ -20,7 +20,7 @@ behind them.
 What I want:
 - Corpus: statutes + the Supreme Court (the national minimum, ~4.2 GiB),
   plus the High Court for: <STATE, e.g. Karnataka -- or "every court" for
-  all 25, which is ~111 GiB of download and ~306 GB of disk>.
+  all 25, which is ~111 GiB of download and ~307 GB of disk>.
 - Mode A: no account, no sign-in, no quota. That is the default.
 
 Non-negotiables, each explained in the README:
@@ -130,7 +130,8 @@ Stated plainly, because a legal tool that overstates its coverage is dangerous:
 - **"Backed by a citation" means the citation resolves, not that the sentence
   was checked against it.** The validator (`openlaw.answers.validate`) proves
   that every chunk a claim cites was retrieved and shown to the model on that
-  same turn, and that it carries a resolvable government `source_url`. It does
+  same turn, and that it carries a source a reader can open (see the next point
+  on which sources are official). It does
   **not** check entailment: nothing verifies that the claim's wording is what
   that chunk actually says. So an unsupported *citation* is structurally
   impossible, while a claim that misstates a provision it correctly cites is
@@ -143,20 +144,21 @@ Stated plainly, because a legal tool that overstates its coverage is dangerous:
 - Consumer fora (NCDRC and State Commissions) are **not** in this corpus.
 - District and trial court decisions are **not** included.
 - The corpus is snapshot `v2026.08` — an archive, not current law.
-- **`acts_india` has a measured gap in citation coverage.** Validated against the
-  live, fully-restored collection (`scripts/validate_corpus.py`, 1,098,577
-  points): **137,441 points (12.5%) carry no usable government `source_url`.**
-  Every one of these is a regulator instrument (`jurisdiction: "regulatory"`) —
-  MCA notifications, Law Commission reports, and similar material published
-  without a stable government URL in the upstream snapshot. This is inherent to
-  the publisher's data, not a defect introduced by this project, and these
-  points are **not** deleted from the index — deleting another party's snapshot
-  data is not this project's call to make. Instead, **retrieval MUST exclude any
-  chunk without a resolvable `source_url` before it is ever shown to a user or
-  cited in an answer.** `acts_india` payloads also predate this project's
-  `corpus_version` field entirely (it does not exist anywhere in the publisher's
-  schema); this is expected and is reported by the gate, not treated as a
-  failure.
+- **Some regulator instruments cite an unofficial copy.** 183,921 statute
+  passages (16.7% of `acts_india_v1`) have no government web page upstream:
+  every MCA notification (its `source_url` is a bare id such as `14300`), most
+  Ministry of Law & Justice material, TRAI tariff orders, CBIC instruments, and
+  the rules and notifications of IBBI, GST AAR, CAT, APTEL and TDSAT. These
+  cite the PDF Vaquill hosts (`acts-india.vaquill.ai`), and every such citation
+  carries `official_source: false` through retrieval, `/ask` and the MCP server,
+  and is labelled in the interface as "Unofficial copy hosted by Vaquill, not
+  the government's own text". Until 2026-12-13, 137,441 of them were left out
+  of retrieval entirely and MCA's 46,480 were shown with a link that did not
+  resolve. `openlaw.index.validation.citation_url` is the single rule: a
+  government `http(s)` URL is official; otherwise only an https URL on Vaquill's
+  own host is accepted, as unofficial; otherwise the passage is never shown.
+  The published Hugging Face dataset was re-exported with all 1,098,577 on
+  2026-12-13.
 - `sc_judgments_v1` (Supreme Court judgments, built by this project) is held to
   a stricter standard: every chunk that cannot resolve a government URL is
   dropped before indexing (`scripts/build_sc_index.py`), so any violation found
@@ -717,7 +719,7 @@ building a tenant-rights tool in Bengaluru needs 2.8M Bombay judgments.
 
 | Slice | Points | Download | Qdrant on disk |
 |---|---|---|---|
-| `acts_india_v1` — legislation and regulator instruments | 961,136 | 2.6 GiB | 7.8 GB |
+| `acts_india_v1` — legislation and regulator instruments | 1,098,577 | 2.9 GiB | 9.0 GB |
 | `sc_judgments_v1` — Supreme Court | 371,247 | 1.6 GiB | 4.6 GB |
 | `hc_judgments_v1/punjab-and-haryana` — Punjab, Haryana, Chandigarh UT | 1,845,344 | 5.5 GiB | ~17 GB |
 | `hc_judgments_v1/delhi` — NCT of Delhi | 1,053,138 | 3.9 GiB | ~10 GB |
@@ -744,7 +746,7 @@ building a tenant-rights tool in Bengaluru needs 2.8M Bombay judgments.
 | `hc_judgments_v1/manipur` — Manipur | 39,432 | 0.1 GiB | ~0.4 GB |
 | `hc_judgments_v1/meghalaya` — Meghalaya | 25,554 | 0.1 GiB | ~0.2 GB |
 | `hc_judgments_v1/sikkim` — Sikkim | 11,389 | 0.04 GiB | ~0.1 GB |
-| **everything** | **32,744,799** | **111 GiB** | **~306 GB** |
+| **everything** | **32,882,240** | **111 GiB** | **~307 GB** |
 
 Download sizes are zstd-compressed parquet with float16 dense vectors,
 extrapolated from a measured 3,000-point sample of each slice. The Qdrant
@@ -763,7 +765,7 @@ machine; `sc_judgments_v1`
 is embedded locally with the same open-weight model, so it costs GPU time
 rather than money;
 and you need the two upstream datasets on disk first (see `.env.example` for
-their own size and licences) on top of the ~306 GB the finished index occupies.
+their own size and licences) on top of the ~307 GB the finished index occupies.
 Path 1 exists precisely so that nobody has to repeat this.
 
 Publishing a corpus you built is `scripts/export_corpus.py` — see
@@ -1018,8 +1020,8 @@ and the web frontend -- in one command. It does **not** bring up a working
 corpus. Be clear-eyed about what that means before you start:
 
 - **The corpus does not ship in an image, but it is downloadable.** It is
-  **32,744,799 vectors** across `acts_india_v1` + `sc_judgments_v1` +
-  `hc_judgments_v1`, occupying **~306 GB** of Qdrant storage. Two ways to get
+  **32,882,240 vectors** across `acts_india_v1` + `sc_judgments_v1` +
+  `hc_judgments_v1`, occupying **~307 GB** of Qdrant storage. Two ways to get
   it, both covered in "Step one: choose a corpus" above:
   **`python scripts/fetch_corpus.py`** downloads prebuilt shards from a
   Hugging Face dataset (from 4.2 GiB for the national minimum up to 111 GiB

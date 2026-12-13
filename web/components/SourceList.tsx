@@ -121,6 +121,11 @@ function SourceItem({ source, strings }: { source: SourceCard; strings: UIString
         {host !== null && (
           <p className="mt-1 text-sm break-words text-muted">{strings.sourceOpensAt(host)}</p>
         )}
+        {/* Only an explicit false: a citation saved before this field existed
+          * has none, and was a government source. */}
+        {source.official_source === false && (
+          <p className="mt-1 text-sm font-semibold text-ink">{strings.sourceUnofficialCopy}</p>
+        )}
       </div>
     </div>
   )

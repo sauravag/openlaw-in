@@ -25,6 +25,7 @@ import argparse
 import json
 import sys
 from pathlib import Path
+from collections.abc import Callable
 from typing import Any
 
 import httpx
@@ -40,12 +41,15 @@ from openlaw.index.sparse import (  # noqa: E402
     bm25_vector,
 )
 from openlaw.index.upsert import SC_COLLECTION  # noqa: E402
-from openlaw.index.validation import has_source_url  # noqa: E402
+from openlaw.index.validation import citation_url, has_source_url  # noqa: E402
 
 ACTS_SOURCE = "acts_india"
 ACTS_TARGET = "acts_india_v1"
 
 CHECKPOINT_PATH = Path("data/sparse_checkpoint.json")
+#: Checkpoint key for `--add-hosted`, so it never resumes from, or ends, the
+#: full copy's progress.
+HOSTED_CHECKPOINT = f"{ACTS_TARGET}:hosted"
 SCROLL_BATCH = 256
 SAMPLE_SIZE = 20_000
 PROGRESS_EVERY = 25_000
@@ -217,12 +221,30 @@ def rebuild_in_place(
     return written
 
 
-def rebuild_into_copy(
-    client: httpx.Client, qdrant_url: str, avg_len: float, version: str
-) -> tuple[int, int]:
-    """Copy citable `acts_india` points into `acts_india_v1` with sparse vectors.
+def cites_hosted_copy(payload: dict[str, Any]) -> bool:
+    """True for a provision whose citation is Vaquill's hosted copy.
 
-    Returns `(copied, skipped)`. The source collection is only ever read.
+    Exactly the instruments the first copy left out for want of a government
+    URL (137,441), plus MCA's, which went in with a bare id for a link. Copying
+    only these adds the missing regulators without rewriting the rest.
+    """
+    cited = citation_url(payload)
+    return cited is not None and not cited.official
+
+
+def rebuild_into_copy(
+    client: httpx.Client,
+    qdrant_url: str,
+    avg_len: float,
+    version: str,
+    *,
+    include: Callable[[dict[str, Any]], bool] = has_source_url,
+    checkpoint_key: str = ACTS_TARGET,
+) -> tuple[int, int]:
+    """Copy `acts_india` points `include` accepts into `acts_india_v1`, with sparse vectors.
+
+    Returns `(copied, skipped)`. The source collection is only ever read, and
+    points are written under their own ids, so re-copying one is idempotent.
     """
     spec = CollectionSpec(name=ACTS_TARGET, shards=2, mirror="")
     payload = build_collection_payload(spec)
@@ -236,7 +258,7 @@ def rebuild_into_copy(
 
     call_with_retry(_create, description=f"PUT collections/{ACTS_TARGET}")
 
-    checkpoint = read_checkpoint(ACTS_TARGET)
+    checkpoint = read_checkpoint(checkpoint_key)
     offset = checkpoint["offset"] if checkpoint else None
     copied = checkpoint["written"] if checkpoint else 0
     skipped = 0
@@ -251,7 +273,7 @@ def rebuild_into_copy(
         batch = []
         for point in points:
             point_payload = point.get("payload") or {}
-            if not has_source_url(point_payload):
+            if not include(point_payload):
                 skipped += 1
                 continue
             text = point_payload.get("text") or ""
@@ -280,7 +302,7 @@ def rebuild_into_copy(
             copied += len(batch)
 
         offset = next_offset
-        write_checkpoint(ACTS_TARGET, offset, copied, version)
+        write_checkpoint(checkpoint_key, offset, copied, version)
         if copied % PROGRESS_EVERY < SCROLL_BATCH:
             print(f"[Sparse] {ACTS_TARGET}: {copied:,} copied, {skipped:,} un-citable")
         if next_offset is None:
@@ -300,6 +322,14 @@ def main() -> int:
     parser.add_argument(
         "--restart", action="store_true", help="ignore and clear any checkpoint"
     )
+    parser.add_argument(
+        "--add-hosted",
+        action="store_true",
+        help=(
+            "copy only the provisions that cite Vaquill's hosted copy (no "
+            "government URL) into acts_india_v1; leaves every other point alone"
+        ),
+    )
     args = parser.parse_args()
 
     settings = get_settings()
@@ -312,6 +342,21 @@ def main() -> int:
             client, settings.qdrant_url, [ACTS_SOURCE, SC_COLLECTION]
         )
         print(f"[Sparse] corpus average length: {avg_len:.1f} tokens")
+
+        if args.add_hosted:
+            copied, skipped = rebuild_into_copy(
+                client,
+                settings.qdrant_url,
+                avg_len,
+                settings.corpus_version,
+                include=cites_hosted_copy,
+                checkpoint_key=HOSTED_CHECKPOINT,
+            )
+            print(
+                f"[Sparse] {ACTS_TARGET}: hosted copies added, {copied:,} copied, "
+                f"{skipped:,} left as they were"
+            )
+            return 0
 
         if args.target in ("sc", "both"):
             set_idf_modifier(client, settings.qdrant_url, SC_COLLECTION)

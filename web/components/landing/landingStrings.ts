@@ -4,8 +4,8 @@
  * Every factual claim here is one this project can stand behind, because a
  * legal-research tool caught overstating itself is finished:
  *
- * - "32.7 million passages", "25 High Courts": the published corpus
- *   (32,744,799 points), counted against the live index.
+ * - "32.9 million passages", "25 High Courts": the published corpus
+ *   (32,882,240 points), counted against the live index.
  * - Sources link to the official text "wherever the publisher provides one",
  *   not "always": 12.5% of statute passages (regulator instruments) have no
  *   stable government URL upstream, and the README says so.
@@ -87,7 +87,7 @@ const EN: LandingStrings = {
   heroCta: 'Start with 10 free questions',
   heroSecondary: 'See how it works',
   stats: [
-    { value: '32.7M', label: 'passages of Indian law' },
+    { value: '32.9M', label: 'passages of Indian law' },
     { value: '25', label: 'High Courts' },
     { value: 'SC', label: 'Supreme Court judgments' },
     { value: 'EN · हिं', label: 'English and Hindi' },
@@ -117,7 +117,7 @@ const EN: LandingStrings = {
     },
     {
       title: 'OpenLaw searches the law',
-      body: 'It looks through 32.7 million passages from central and state Acts, the Supreme Court and 25 High Courts.',
+      body: 'It looks through 32.9 million passages from central and state Acts, the Supreme Court and 25 High Courts.',
     },
     {
       title: 'Read the answer, then the source',
@@ -181,7 +181,7 @@ const EN: LandingStrings = {
     },
     {
       q: 'Where does the law come from?',
-      a: 'Central and state Acts, Supreme Court judgments and the judgments of 25 High Courts — 32.7 million passages, published openly so anyone can check them.',
+      a: 'Central and state Acts, Supreme Court judgments and the judgments of 25 High Courts — 32.9 million passages, published openly so anyone can check them.',
     },
     {
       q: 'Can I trust the answers?',
@@ -217,7 +217,7 @@ const HI: LandingStrings = {
   heroCta: '10 मुफ़्त सवालों से शुरू करें',
   heroSecondary: 'देखें यह कैसे काम करता है',
   stats: [
-    { value: '3.27 करोड़', label: 'भारतीय कानून के अंश' },
+    { value: '3.29 करोड़', label: 'भारतीय कानून के अंश' },
     { value: '25', label: 'उच्च न्यायालय' },
     { value: 'SC', label: 'सर्वोच्च न्यायालय के फ़ैसले' },
     { value: 'हिं · EN', label: 'हिंदी और अंग्रेज़ी' },
@@ -247,7 +247,7 @@ const HI: LandingStrings = {
     },
     {
       title: 'OpenLaw कानून खोजता है',
-      body: 'यह केंद्र और राज्यों के अधिनियमों, सर्वोच्च न्यायालय और 25 उच्च न्यायालयों के 3.27 करोड़ अंशों में खोजता है।',
+      body: 'यह केंद्र और राज्यों के अधिनियमों, सर्वोच्च न्यायालय और 25 उच्च न्यायालयों के 3.29 करोड़ अंशों में खोजता है।',
     },
     {
       title: 'जवाब पढ़ें, फिर स्रोत',
@@ -311,7 +311,7 @@ const HI: LandingStrings = {
     },
     {
       q: 'कानून कहाँ से आता है?',
-      a: 'केंद्र और राज्यों के अधिनियम, सर्वोच्च न्यायालय के फ़ैसले और 25 उच्च न्यायालयों के फ़ैसले — 3.27 करोड़ अंश, खुले रूप में प्रकाशित ताकि कोई भी जाँच सके।',
+      a: 'केंद्र और राज्यों के अधिनियम, सर्वोच्च न्यायालय के फ़ैसले और 25 उच्च न्यायालयों के फ़ैसले — 3.29 करोड़ अंश, खुले रूप में प्रकाशित ताकि कोई भी जाँच सके।',
     },
     {
       q: 'क्या मैं जवाबों पर भरोसा कर सकता हूँ?',

@@ -80,6 +80,7 @@ export interface UIStrings {
   sourceDecidedOn: (date: string) => string;
   /** Secondary line under a citation, naming the host it opens. */
   sourceOpensAt: (host: string) => string;
+  sourceUnofficialCopy: string;
   notLegalAdvice: string;
 
   // --- Conversations and documents (Plan 6 Task 17) ---------------------
@@ -275,6 +276,7 @@ const EN: UIStrings = {
   sourceCaseLabel: (caseId) => `Case ${caseId}`,
   sourceDecidedOn: (date) => `Decided ${date}`,
   sourceOpensAt: (host) => `Opens ${host}`,
+  sourceUnofficialCopy: "Unofficial copy hosted by Vaquill, not the government's own text. Check the official gazette before relying on it.",
   notLegalAdvice: "This is legal information, not legal advice.",
 
   threadHeading: "Your conversation",
@@ -426,6 +428,7 @@ const HI: UIStrings = {
   sourceCaseLabel: (caseId) => `मामला ${caseId}`,
   sourceDecidedOn: (date) => `निर्णय की तारीख़ ${date}`,
   sourceOpensAt: (host) => `${host} खुलेगा`,
+  sourceUnofficialCopy: "Vaquill द्वारा रखी गई अनौपचारिक प्रति, सरकार का अपना पाठ नहीं। भरोसा करने से पहले आधिकारिक राजपत्र देखें।",
   notLegalAdvice: "यह कानूनी जानकारी है, कानूनी सलाह नहीं।",
 
   threadHeading: "आपकी बातचीत",

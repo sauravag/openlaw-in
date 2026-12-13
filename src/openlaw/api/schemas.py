@@ -343,6 +343,10 @@ class SourceCard(BaseModel):
     court_code: str | None = None
     decision_date: str | None = None
     judges: tuple[str, ...] = ()
+    #: False when `source_url` is Vaquill's hosted copy, not a government
+    #: page. The reader must be told; the browser must not infer it from a
+    #: hostname.
+    official_source: bool = True
     #: Whether this authority BINDS the reader's own jurisdiction or is a
     #: ruling from another State's High Court that merely persuades. On the
     #: wire for the same reason `kind` is: the browser must not have to infer
@@ -843,6 +847,7 @@ def to_response(
                 court_code=source.court_code,
                 decision_date=source.decision_date,
                 judges=source.judges,
+                official_source=source.official_source,
                 headnote=source.headnote,
                 authority=source.authority,
             )

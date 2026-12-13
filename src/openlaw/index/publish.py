@@ -199,7 +199,7 @@ PUBLISHED_COURT_SLUGS: tuple[str, ...] = (
 #: percentages and for the honest per-court sizes the README and the dataset
 #: card quote.
 PUBLISHED_POINT_COUNTS: dict[str, int] = {
-    "acts_india_v1": 961_136,
+    "acts_india_v1": 1_098_577,
     "sc_judgments_v1": 371_247,
     "hc_judgments_v1/punjab-and-haryana": 1_845_344,
     "hc_judgments_v1/delhi": 1_053_138,

@@ -1,6 +1,7 @@
 """Hybrid dense + sparse search against Qdrant.
 
-Searches `acts_india_v1` (961,136 citable provisions, one consistent BM25
+Searches `acts_india_v1` (1,098,577 provisions -- 183,921 of them citing
+Vaquill's hosted copy, marked unofficial; one consistent BM25
 scheme, `corpus_version` set) rather than the original `acts_india` --
 `acts_india` mixes two incompatible sparse-vector weighting schemes, has no
 `corpus_version`, and still holds un-citable provisions with no government
@@ -93,6 +94,7 @@ from openlaw.corpus.high_courts import (
 from openlaw.index.hc_upsert import HC_COLLECTION
 from openlaw.index.sparse import token_index, tokenise
 from openlaw.index.upsert import SC_COLLECTION
+from openlaw.index.validation import citation_url
 from openlaw.retrieval.context import Authority, ChunkKind, RetrievedChunk
 from openlaw.retrieval.pool import select_pool
 
@@ -272,11 +274,16 @@ def chunk_from_point(point: dict[str, Any]) -> RetrievedChunk | None:
     """Map a Qdrant point to a `RetrievedChunk`, or None when it is unusable."""
     payload = point.get("payload") or {}
     kind = ChunkKind.JUDGMENT if payload.get("case_id") else ChunkKind.PROVISION
+    # A chunk with nothing a reader can follow is never shown as a source.
+    cited = citation_url(payload)
+    if cited is None:
+        return None
     try:
         return RetrievedChunk(
             chunk_id=str(payload.get("chunk_id") or ""),
             text=str(payload.get("text") or ""),
-            source_url=str(payload.get("source_url") or ""),
+            source_url=cited.url,
+            official_source=cited.official,
             score=float(point.get("score") or 0.0),
             kind=kind,
             title=payload.get("title"),

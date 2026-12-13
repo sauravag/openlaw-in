@@ -209,3 +209,38 @@ describe('SourceList: the governing group must stay clean', () => {
     )
   })
 })
+
+describe('a hosted copy rather than the government text', () => {
+  const hosted = card({
+    chunk_id: 'mca-1',
+    title: 'G.S.R.259 (E)',
+    source_url: 'https://acts-india.vaquill.ai/REG_MCA_mcanotifications14300gsr259e/act.pdf',
+    official_source: false,
+  })
+
+  it('still links to it, and says plainly that it is unofficial', () => {
+    render(<SourceList sources={[hosted]} language="en" />)
+
+    expect(screen.getByRole('link', { name: 'G.S.R.259 (E)' })).toHaveAttribute('href', hosted.source_url)
+    expect(screen.getByText(/Unofficial copy/)).toBeInTheDocument()
+  })
+
+  it('says so in Hindi', () => {
+    render(<SourceList sources={[hosted]} language="hi" />)
+
+    expect(screen.getByText(/अनौपचारिक प्रति/)).toBeInTheDocument()
+  })
+
+  it('says nothing for a government source', () => {
+    render(<SourceList sources={[statute]} language="en" />)
+
+    expect(screen.queryByText(/Unofficial copy/)).toBeNull()
+  })
+
+  it('says nothing for a citation saved before the field existed', () => {
+    const { official_source: _omitted, ...older } = { ...statute, official_source: undefined }
+    render(<SourceList sources={[older as SourceCard]} language="en" />)
+
+    expect(screen.queryByText(/Unofficial copy/)).toBeNull()
+  })
+})

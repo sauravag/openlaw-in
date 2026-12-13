@@ -66,6 +66,12 @@ export interface SourceCard {
    * server has always known which it is.
    */
   authority: Authority
+  /**
+   * False when `source_url` is the copy Vaquill hosts rather than a
+   * government page. Optional only because a citation saved before the field
+   * existed lacks it; only an explicit `false` is labelled unofficial.
+   */
+  official_source?: boolean
 }
 
 /**

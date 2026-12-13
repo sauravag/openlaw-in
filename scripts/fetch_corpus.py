@@ -45,7 +45,7 @@ responsible for proving it produces the same vector space.
 
 Take only what you need. Approximate download sizes:
 
-    acts_india_v1   (statutes, 961,136 points)             2.6 GiB
+    acts_india_v1   (statutes, 1,098,577 points)           2.9 GiB
     sc_judgments_v1 (Supreme Court, 371,247 points)        1.6 GiB
     hc_judgments_v1/punjab-and-haryana (1,845,344)         5.5 GiB
     hc_judgments_v1/delhi              (1,053,138)         3.9 GiB
