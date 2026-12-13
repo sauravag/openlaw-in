@@ -252,6 +252,10 @@ overlap and would need deduplication by `case_id` if both were ever restored.
 
 ### Tribunals are out of scope — the data does not exist
 
+> **Superseded 2026-12-13** by `docs/superpowers/plans/2026-12-13-tribunals.md`:
+> the text still is not published anywhere, but local OCR (OCRia-nano) makes
+> building it from the tribunals' own websites practical.
+
 An earlier draft of this spec included tribunal and regulator decisions
 (RERA, CAT, DRT, NGT, NCLT, ITAT, CESTAT) on the strength of the dataset README's
 claim that `legal_corpus_v2` held "Tribunal and regulator decision chunks". **That
