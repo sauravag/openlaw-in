@@ -105,6 +105,7 @@ def _hit_from_chunk(chunk: RetrievedChunk) -> SearchHit:
         court_code=chunk.court_code,
         decision_date=chunk.decision_date,
         url=chunk.source_url,
+        official_source=chunk.official_source,
     )
 
 
@@ -317,6 +318,7 @@ def get_document(
             text=chunk.text,
             text_truncated=False,
             url=chunk.source_url or None,
+            official_source=chunk.official_source,
             metadata=DocumentMetadata(chunk_count=1),
         )
 

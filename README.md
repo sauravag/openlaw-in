@@ -130,7 +130,8 @@ Stated plainly, because a legal tool that overstates its coverage is dangerous:
 - **"Backed by a citation" means the citation resolves, not that the sentence
   was checked against it.** The validator (`openlaw.answers.validate`) proves
   that every chunk a claim cites was retrieved and shown to the model on that
-  same turn, and that it carries a resolvable government `source_url`. It does
+  same turn, and that it carries a source a reader can open (see the next point
+  on which sources are official). It does
   **not** check entailment: nothing verifies that the claim's wording is what
   that chunk actually says. So an unsupported *citation* is structurally
   impossible, while a claim that misstates a provision it correctly cites is
@@ -143,20 +144,21 @@ Stated plainly, because a legal tool that overstates its coverage is dangerous:
 - Consumer fora (NCDRC and State Commissions) are **not** in this corpus.
 - District and trial court decisions are **not** included.
 - The corpus is snapshot `v2026.08` — an archive, not current law.
-- **`acts_india` has a measured gap in citation coverage.** Validated against the
-  live, fully-restored collection (`scripts/validate_corpus.py`, 1,098,577
-  points): **137,441 points (12.5%) carry no usable government `source_url`.**
-  Every one of these is a regulator instrument (`jurisdiction: "regulatory"`) —
-  MCA notifications, Law Commission reports, and similar material published
-  without a stable government URL in the upstream snapshot. This is inherent to
-  the publisher's data, not a defect introduced by this project, and these
-  points are **not** deleted from the index — deleting another party's snapshot
-  data is not this project's call to make. Instead, **retrieval MUST exclude any
-  chunk without a resolvable `source_url` before it is ever shown to a user or
-  cited in an answer.** `acts_india` payloads also predate this project's
-  `corpus_version` field entirely (it does not exist anywhere in the publisher's
-  schema); this is expected and is reported by the gate, not treated as a
-  failure.
+- **Some regulator instruments cite an unofficial copy.** 183,921 statute
+  passages (16.7% of `acts_india_v1`) have no government web page upstream:
+  every MCA notification (its `source_url` is a bare id such as `14300`), most
+  Ministry of Law & Justice material, TRAI tariff orders, CBIC instruments, and
+  the rules and notifications of IBBI, GST AAR, CAT, APTEL and TDSAT. These
+  cite the PDF Vaquill hosts (`acts-india.vaquill.ai`), and every such citation
+  carries `official_source: false` through retrieval, `/ask` and the MCP server,
+  and is labelled in the interface as "Unofficial copy hosted by Vaquill, not
+  the government's own text". Until 2026-12-13, 137,441 of them were left out
+  of retrieval entirely and MCA's 46,480 were shown with a link that did not
+  resolve. `openlaw.index.validation.citation_url` is the single rule: a
+  government `http(s)` URL is official; otherwise only an https URL on Vaquill's
+  own host is accepted, as unofficial; otherwise the passage is never shown.
+  The published Hugging Face dataset still holds the earlier 961,136-point
+  collection until it is re-exported.
 - `sc_judgments_v1` (Supreme Court judgments, built by this project) is held to
   a stricter standard: every chunk that cannot resolve a government URL is
   dropped before indexing (`scripts/build_sc_index.py`), so any violation found

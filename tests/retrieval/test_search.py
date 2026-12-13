@@ -1129,3 +1129,32 @@ def test_only_registered_high_court_codes_scope_the_judgments_requests() -> None
     binding, persuasive = client.hc_filters()
     assert binding["must"][0]["match"]["any"] == ["3_22"]
     assert persuasive["must_not"][0]["match"]["any"] == ["3_22"]
+
+
+# --- what a chunk cites ------------------------------------------------------
+
+_HOSTED = "https://acts-india.vaquill.ai/REG_MCA_mcanotifications14300gsr259e/act.pdf"
+
+
+def _provision(**payload: object) -> dict:
+    base = {"chunk_id": "c1", "text": "Pre-work experience.", "title": "G.S.R.259 (E)"}
+    return {"payload": {**base, **payload}, "score": 0.5}
+
+
+def test_an_mca_passage_cites_the_hosted_copy_marked_unofficial() -> None:
+    chunk = chunk_from_point(_provision(source_url="14300", pdf_url=_HOSTED))
+
+    assert chunk is not None
+    assert chunk.source_url == _HOSTED
+    assert chunk.official_source is False
+
+
+def test_a_government_source_is_official() -> None:
+    chunk = chunk_from_point(_provision(source_url="https://rbi.org.in/Scripts/x.aspx?id=1"))
+
+    assert chunk is not None
+    assert chunk.official_source is True
+
+
+def test_a_passage_with_nothing_citable_is_dropped() -> None:
+    assert chunk_from_point(_provision(source_url="14300")) is None

@@ -1117,3 +1117,37 @@ def test_a_source_carries_the_authority_of_the_chunk_it_came_from() -> None:
 
     assert sources["own"].authority is Authority.BINDING
     assert sources["other"].authority is Authority.PERSUASIVE
+
+
+def test_a_source_says_when_it_cites_a_hosted_copy_not_the_government() -> None:
+    """A regulator instrument with no government URL cites Vaquill's copy. The
+    reader must be told it is unofficial, all the way to the citation."""
+    context = RetrievalContext(
+        query="MCA rules on prior work experience",
+        chunks=(
+            RetrievedChunk(
+                chunk_id="mca",
+                text="Pre-work experience of three years.",
+                source_url="https://acts-india.vaquill.ai/REG_MCA_x/act.pdf",
+                score=0.9,
+                kind=ChunkKind.PROVISION,
+                official_source=False,
+            ),
+            RetrievedChunk(
+                chunk_id="rbi",
+                text="Penal charges shall be reasonable.",
+                source_url="https://rbi.org.in/Scripts/x.aspx?id=1",
+                score=0.8,
+                kind=ChunkKind.PROVISION,
+            ),
+        ),
+    )
+    claims = (
+        Claim(text="Three years of experience.", chunk_ids=("mca",)),
+        Claim(text="Penal charges must be reasonable.", chunk_ids=("rbi",)),
+    )
+
+    sources = {source.chunk_id: source for source in _build_sources(claims, context)}
+
+    assert sources["mca"].official_source is False
+    assert sources["rbi"].official_source is True

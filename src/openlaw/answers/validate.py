@@ -195,6 +195,8 @@ class Source(BaseModel):
     authority: Authority = Authority.BINDING
     judges: tuple[str, ...] = ()
     headnote: str | None = None
+    #: See `RetrievedChunk.official_source`.
+    official_source: bool = True
 
 
 class DocumentCitation(BaseModel):
@@ -457,6 +459,7 @@ def _build_sources(
                     judges=chunk.judges,
                     headnote=chunk.headnote,
                     authority=chunk.authority,
+                    official_source=chunk.official_source,
                 )
             )
 

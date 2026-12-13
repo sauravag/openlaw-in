@@ -456,3 +456,14 @@ def test_a_source_card_binds_by_default() -> None:
         kind=ChunkKind.PROVISION,
     )
     assert card.authority is Authority.BINDING
+
+
+def test_a_source_card_publishes_whether_its_link_is_the_official_text() -> None:
+    hosted = SourceCard(
+        chunk_id="mca",
+        source_url="https://acts-india.vaquill.ai/REG_MCA_x/act.pdf",
+        kind=ChunkKind.PROVISION,
+        official_source=False,
+    )
+    assert hosted.model_dump()["official_source"] is False
+    assert SourceCard(chunk_id="a1", source_url="https://indiacode.nic.in/a1", kind=ChunkKind.PROVISION).official_source is True

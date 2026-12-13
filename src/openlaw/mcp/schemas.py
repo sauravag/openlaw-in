@@ -62,6 +62,9 @@ class SearchHit(BaseModel):
     court_code: str | None = None
     decision_date: str | None = None
     url: str | None = None
+    #: False when `url` is Vaquill's hosted copy of an instrument that has no
+    #: government page. A client must not present it as the official text.
+    official_source: bool = True
 
 
 class DocumentMetadata(BaseModel):
@@ -98,6 +101,9 @@ class DocumentPayload(BaseModel):
     text: str = Field(min_length=1)
     text_truncated: bool = False
     url: str | None = None
+    #: False when `url` is Vaquill's hosted copy of an instrument that has no
+    #: government page. A client must not present it as the official text.
+    official_source: bool = True
     metadata: DocumentMetadata = DocumentMetadata()
 
 

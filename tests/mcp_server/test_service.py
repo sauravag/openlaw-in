@@ -62,12 +62,13 @@ def _chunk(
     case_id: str | None = "C1",
     court_code: str | None = None,
     score: float = 0.9,
+    source_url: str = "https://example.gov.in/x",
     **extra: Any,
 ) -> RetrievedChunk:
     return RetrievedChunk(
         chunk_id=chunk_id,
         text=text,
-        source_url="https://example.gov.in/x",
+        source_url=source_url,
         score=score,
         kind=kind,
         case_id=case_id,
@@ -394,3 +395,34 @@ class TestJurisdictions:
 
     def test_all_twenty_five_high_courts_are_listed(self) -> None:
         assert len(list_indian_jurisdictions().high_courts) == 25
+
+
+class TestUnofficialCopies:
+    """A provision that cites Vaquill's hosted copy says so to MCP clients too,
+    so a client never presents a private mirror as the government's text."""
+
+    HOSTED = "https://acts-india.vaquill.ai/REG_MCA_x/act.pdf"
+
+    def test_a_search_hit_flags_a_hosted_copy(self, monkeypatch) -> None:
+        hosted = _chunk("mca-1", kind=ChunkKind.PROVISION, case_id=None, source_url=self.HOSTED, official_source=False)
+        official = _chunk("rbi-1", kind=ChunkKind.PROVISION, case_id=None)
+        monkeypatch.setattr(service, "search_many", lambda *a, **k: (hosted, official))
+
+        hits = {hit.chunk_id: hit for hit in search_indian_law(object(), _Embedder(), _settings(), "MCA rules")}
+
+        assert hits["mca-1"].url == self.HOSTED
+        assert hits["mca-1"].official_source is False
+        assert hits["rbi-1"].official_source is True
+
+    def test_a_fetched_statute_flags_a_hosted_copy(self, monkeypatch) -> None:
+        monkeypatch.setattr(
+            service,
+            "fetch_chunks_by_id",
+            lambda *a, **k: (
+                _chunk("mca-1", kind=ChunkKind.PROVISION, case_id=None, source_url=self.HOSTED, official_source=False),
+            ),
+        )
+
+        doc = get_document(object(), _settings(), SOURCE_STATUTE, "mca-1")
+
+        assert doc.official_source is False
