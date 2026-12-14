@@ -181,6 +181,21 @@ def _trim_to_budget(
     return statutes, judgments
 
 
+def _split_first_excerpts(
+    binding: tuple[RetrievedChunk, ...],
+) -> tuple[tuple[RetrievedChunk, ...], tuple[RetrievedChunk, ...]]:
+    """Split rank-ordered binding judgments into each case's best excerpt
+    and its further excerpts. A chunk with no `case_id` is its own case."""
+    seen: set[str] = set()
+    first: list[RetrievedChunk] = []
+    repeats: list[RetrievedChunk] = []
+    for chunk in binding:
+        case = chunk.case_id or f"chunk_id:{chunk.chunk_id}"
+        (repeats if case in seen else first).append(chunk)
+        seen.add(case)
+    return tuple(first), tuple(repeats)
+
+
 def select_pool(
     ranked: tuple[RetrievedChunk, ...],
     limit: int,
@@ -195,47 +210,60 @@ def select_pool(
 
     Seats are handed out in a fixed order, and that order IS the guarantee
     that persuasive authority can never crowd out authority that binds:
-    statutes up to `statute_floor`, then every binding judgment there is room
-    for, then persuasive authority up to `persuasive_ceiling`. Only slots
-    nobody above has claimed are left for it, and any slot it does not use
-    goes back up the order, never down.
+    statutes up to `statute_floor`, then the FIRST excerpt of every binding
+    case there is room for, then persuasive authority up to
+    `persuasive_ceiling`, then further excerpts of binding cases already
+    seated. Only slots nobody above has claimed are left for each, and any
+    slot one does not use goes back up the order, never down.
+
+    Why repeats come after persuasive authority: a pool kept the same
+    Supreme Court case twice, three times over, while a tribunal decision
+    ranked third -- squarely on the question -- was left out. A second
+    excerpt of a case already in the pool adds less than a distinct
+    authority does. No distinct binding authority is ever displaced; only
+    repeats give way, and only to the capped persuasive seats.
     """
     deduped = drop_duplicate_persuasive_cases(drop_duplicate_provisions(ranked))
     all_statutes = tuple(c for c in deduped if c.kind == ChunkKind.PROVISION)
     judgments_by_authority = tuple(
         c for c in deduped if c.kind == ChunkKind.JUDGMENT
     )
-    binding = tuple(
-        c for c in judgments_by_authority if c.authority is Authority.BINDING
+    binding_first, binding_repeats = _split_first_excerpts(
+        tuple(c for c in judgments_by_authority if c.authority is Authority.BINDING)
     )
     persuasive = tuple(
         c for c in judgments_by_authority if c.authority is Authority.PERSUASIVE
     )
 
     statute_slots = min(statute_floor, len(all_statutes), limit)
-    binding_slots = min(limit - statute_slots, len(binding))
+    first_slots = min(limit - statute_slots, len(binding_first))
     persuasive_slots = max(
         0,
         min(
             persuasive_ceiling,
             len(persuasive),
-            limit - statute_slots - binding_slots,
+            limit - statute_slots - first_slots,
         ),
     )
-    # Hand every unclaimed slot back UP the order -- statutes first, then
-    # binding judgments. Persuasive authority never grows past its ceiling,
-    # so a pool can be short of `limit` while persuasive chunks were left
-    # unseated, and that is the intended trade.
-    spare = limit - statute_slots - binding_slots - persuasive_slots
+    repeat_slots = min(
+        limit - statute_slots - first_slots - persuasive_slots, len(binding_repeats)
+    )
+    # Hand every unclaimed slot back UP the order -- statutes first. Binding
+    # judgments are already at their maximum. Persuasive authority never
+    # grows past its ceiling, so a pool can be short of `limit` while
+    # persuasive chunks were left unseated, and that is the intended trade.
+    spare = limit - statute_slots - first_slots - persuasive_slots - repeat_slots
     statute_slots += min(spare, len(all_statutes) - statute_slots)
-    spare = limit - statute_slots - binding_slots - persuasive_slots
-    binding_slots += min(spare, len(binding) - binding_slots)
 
     statutes = all_statutes[:statute_slots]
     # Binding first so the character budget below, which trims from the tail,
     # drops the authority that does NOT bind the reader before the authority
     # that does.
-    judgments = binding[:binding_slots] + persuasive[:persuasive_slots]
+    judgments = (
+        binding_first[:first_slots]
+        + binding_repeats[:repeat_slots]
+        + persuasive[:persuasive_slots]
+    )
     if max_chars is not None:
         statutes, judgments = _trim_to_budget(
             statutes, judgments, min(statute_floor, len(statutes)), max_chars

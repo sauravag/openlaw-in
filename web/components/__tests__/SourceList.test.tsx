@@ -244,3 +244,44 @@ describe('a hosted copy rather than the government text', () => {
     expect(screen.queryByText(/Unofficial copy/)).toBeNull()
   })
 })
+
+describe('tribunal decisions', () => {
+  const drat = card({
+    chunk_id: 'drat:abab:0',
+    kind: 'judgment',
+    case_id: 'drat:abab',
+    title: 'PC JEWELLER LTD v. STATE BANK OF INDIA & ORS.',
+    source_url: 'https://cis.drt.gov.in/drtlive/view-document/L3VwbG9hZHM=',
+    authority: 'persuasive',
+    tribunal: 'DEBT RECOVERY APPELLATE TRIBUNAL - DELHI',
+  })
+  const otherHighCourt = card({ chunk_id: 'ka-1', kind: 'judgment', case_id: 'KA-1', authority: 'persuasive' })
+
+  it('get their own group, never the other-High-Courts one', () => {
+    render(<SourceList sources={[statute, drat]} language="en" />)
+
+    expect(screen.getByRole('heading', { name: 'Tribunal decisions' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: "From other States' High Courts" })).toBeNull()
+  })
+
+  it('name the tribunal above the parties, and are not called a court judgment', () => {
+    render(<SourceList sources={[drat]} language="en" />)
+
+    expect(screen.getByText('Tribunal decision · DEBT RECOVERY APPELLATE TRIBUNAL - DELHI')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: drat.title as string })).toHaveAttribute('href', drat.source_url)
+    expect(screen.queryByText('Court judgment')).toBeNull()
+  })
+
+  it('sit beside another State’s High Court, each in its own group', () => {
+    render(<SourceList sources={[statute, otherHighCourt, drat]} language="en" />)
+
+    expect(screen.getByRole('heading', { name: "From other States' High Courts" })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Tribunal decisions' })).toBeInTheDocument()
+  })
+
+  it('are labelled in Hindi', () => {
+    render(<SourceList sources={[drat]} language="hi" />)
+
+    expect(screen.getByRole('heading', { name: 'न्यायाधिकरण के निर्णय' })).toBeInTheDocument()
+  })
+})

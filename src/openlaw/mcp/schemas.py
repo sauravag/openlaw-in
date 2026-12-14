@@ -17,8 +17,11 @@ SOURCE_STATUTE = "openlaw_statute"
 SOURCE_SC = "openlaw_sc"
 #: A High Court judgment, addressed by `case_id`.
 SOURCE_HC = "openlaw_hc"
+#: A tribunal decision (e.g. a DRAT final order), addressed by `case_id`.
+#: Persuasive only: a tribunal binds no court.
+SOURCE_TRIBUNAL = "openlaw_tribunal"
 
-SOURCES: tuple[str, ...] = (SOURCE_STATUTE, SOURCE_SC, SOURCE_HC)
+SOURCES: tuple[str, ...] = (SOURCE_STATUTE, SOURCE_SC, SOURCE_HC, SOURCE_TRIBUNAL)
 
 #: The consumer's vocabulary, not ours: it maps these onto its own citation
 #: kinds, so the strings are a contract rather than a description.
@@ -65,6 +68,9 @@ class SearchHit(BaseModel):
     #: False when `url` is Vaquill's hosted copy of an instrument that has no
     #: government page. A client must not present it as the official text.
     official_source: bool = True
+    #: The tribunal that decided it, for `openlaw_tribunal`; None for courts.
+    #: A tribunal decision is persuasive only: it binds no court.
+    tribunal: str | None = None
 
 
 class DocumentMetadata(BaseModel):
@@ -76,6 +82,9 @@ class DocumentMetadata(BaseModel):
     court_code: str | None = None
     decision_date: str | None = None
     judges: tuple[str, ...] = ()
+    #: The tribunal that decided it, for `openlaw_tribunal`; None for courts.
+    #: A tribunal decision is persuasive only: it binds no court.
+    tribunal: str | None = None
     #: How many chunks were assembled. A reader comparing this against a
     #: suspiciously short `text` can tell that something was dropped.
     chunk_count: int = 0

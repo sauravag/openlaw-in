@@ -42,6 +42,7 @@ from openlaw.mcp.schemas import (
     SOURCE_HC,
     SOURCE_SC,
     SOURCE_STATUTE,
+    SOURCE_TRIBUNAL,
     TRUNCATION_NOTICE,
     DocumentMetadata,
     DocumentPayload,
@@ -50,6 +51,7 @@ from openlaw.mcp.schemas import (
 )
 from openlaw.retrieval.context import ChunkKind, RetrievedChunk
 from openlaw.retrieval.fetch import fetch_chunks_by_id
+from openlaw.tribunals.index import TRIBUNALS_COLLECTION
 from openlaw.retrieval.search import HIGH_COURT_CODES, chunk_from_point, search_many
 
 logger = logging.getLogger(__name__)
@@ -63,7 +65,14 @@ SCROLL_PAGE = 256
 CHUNK_SEPARATOR = "\n\n"
 
 #: Which collection holds a judgment, given the source a caller named.
-JUDGMENT_COLLECTIONS = {SOURCE_SC: SC_COLLECTION, SOURCE_HC: HC_COLLECTION}
+JUDGMENT_COLLECTIONS = {
+    SOURCE_SC: SC_COLLECTION,
+    SOURCE_HC: HC_COLLECTION,
+    SOURCE_TRIBUNAL: TRIBUNALS_COLLECTION,
+}
+#: The inverse: which source a reassembled document is, by the collection it
+#: came from. Built from the map above so the two cannot drift apart.
+SOURCE_FOR_COLLECTION = {collection: source for source, collection in JUDGMENT_COLLECTIONS.items()}
 
 
 class UnknownStateError(ValueError):
@@ -84,6 +93,8 @@ def source_for_chunk(chunk: RetrievedChunk) -> str:
     """
     if chunk.kind == ChunkKind.PROVISION:
         return SOURCE_STATUTE
+    if chunk.tribunal:
+        return SOURCE_TRIBUNAL
     if chunk.court_code and chunk.court_code in HIGH_COURT_CODES:
         return SOURCE_HC
     return SOURCE_SC
@@ -106,6 +117,7 @@ def _hit_from_chunk(chunk: RetrievedChunk) -> SearchHit:
         decision_date=chunk.decision_date,
         url=chunk.source_url,
         official_source=chunk.official_source,
+        tribunal=chunk.tribunal,
     )
 
 
@@ -280,7 +292,11 @@ def fetch_full_judgment(
         (chunk for _, chunk in ordered if chunk.source_url),
         ordered[0][1],
     )
-    source = SOURCE_HC if collection == HC_COLLECTION else SOURCE_SC
+    # Explicit, never a fallback: defaulting an unrecognised collection to the
+    # Supreme Court once labelled every tribunal decision as binding law.
+    source = SOURCE_FOR_COLLECTION.get(collection)
+    if source is None:
+        raise ValueError(f"no OpenLaw source for collection {collection!r}")
     return DocumentPayload(
         source=source,
         source_id=case_id,
@@ -296,6 +312,7 @@ def fetch_full_judgment(
             court_code=first.court_code,
             decision_date=first.decision_date,
             judges=first.judges,
+            tribunal=first.tribunal,
             chunk_count=len(ordered),
         ),
     )

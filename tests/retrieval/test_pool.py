@@ -9,6 +9,7 @@ Act s.32). See `openlaw.retrieval.pool`'s module docstring.
 
 from openlaw.retrieval.context import Authority, ChunkKind, RetrievedChunk
 from openlaw.retrieval.pool import (
+    PERSUASIVE_CEILING,
     drop_duplicate_persuasive_cases,
     provision_dedupe_key,
     select_pool,
@@ -449,3 +450,76 @@ def test_a_statute_is_never_treated_as_a_persuasive_case() -> None:
     kept = drop_duplicate_persuasive_cases(mislabelled)
 
     assert len(kept) == 3
+
+
+# --- repeat excerpts of a binding case give way to persuasive authority -----
+
+
+def _case_chunk(chunk_id: str, case_id: str, score: float, authority: Authority = Authority.BINDING) -> RetrievedChunk:
+    return RetrievedChunk(
+        chunk_id=chunk_id,
+        text=f"text {chunk_id}",
+        source_url=f"https://s3.amazonaws.com/{chunk_id}",
+        score=score,
+        kind=ChunkKind.JUDGMENT,
+        case_id=case_id,
+        authority=authority,
+    )
+
+
+def _distinct_binding_cases(pool: tuple[RetrievedChunk, ...]) -> set[str]:
+    return {c.case_id for c in pool if c.kind == ChunkKind.JUDGMENT and c.authority is Authority.BINDING}
+
+
+def test_a_second_excerpt_of_a_binding_case_gives_way_to_a_persuasive_source() -> None:
+    """Seen live: the pool kept the same Supreme Court case twice, three
+    times over, and left out a tribunal decision ranked third that was
+    directly on the point asked."""
+    ranked = _ranked(
+        _case_chunk("sc1-a", "SC1", 0.9),
+        _case_chunk("drat-a", "DRAT1", 0.85, Authority.PERSUASIVE),
+        _case_chunk("sc2-a", "SC2", 0.8),
+        _case_chunk("sc1-b", "SC1", 0.7),
+        _case_chunk("sc2-b", "SC2", 0.6),
+    )
+
+    pool = select_pool(ranked, limit=3, statute_floor=0)
+
+    assert {c.chunk_id for c in pool} == {"sc1-a", "sc2-a", "drat-a"}
+
+
+def test_no_distinct_binding_authority_is_ever_displaced() -> None:
+    ranked = _ranked(
+        *(_case_chunk(f"sc{i}", f"SC{i}", 0.9 - i * 0.01) for i in range(5)),
+        _case_chunk("drat-a", "DRAT1", 0.95, Authority.PERSUASIVE),
+    )
+
+    pool = select_pool(ranked, limit=5, statute_floor=0)
+
+    assert _distinct_binding_cases(pool) == {f"SC{i}" for i in range(5)}
+    assert "drat-a" not in {c.chunk_id for c in pool}, "first excerpts of binding cases still come first"
+
+
+def test_repeats_still_fill_slots_persuasive_authority_does_not_need() -> None:
+    ranked = _ranked(
+        _case_chunk("sc1-a", "SC1", 0.9),
+        _case_chunk("sc1-b", "SC1", 0.8),
+        _case_chunk("sc1-c", "SC1", 0.7),
+    )
+
+    pool = select_pool(ranked, limit=3, statute_floor=0)
+
+    assert len(pool) == 3, "with nothing persuasive, the binding case's full reasoning is kept"
+
+
+def test_persuasive_authority_still_never_exceeds_its_ceiling() -> None:
+    ranked = _ranked(
+        _case_chunk("sc1-a", "SC1", 0.9),
+        _case_chunk("sc1-b", "SC1", 0.5),
+        *(_case_chunk(f"p{i}", f"P{i}", 0.8 - i * 0.01, Authority.PERSUASIVE) for i in range(4)),
+    )
+
+    pool = select_pool(ranked, limit=6, statute_floor=0)
+
+    assert sum(1 for c in pool if c.authority is Authority.PERSUASIVE) == PERSUASIVE_CEILING
+    assert "sc1-b" in {c.chunk_id for c in pool}, "the repeat takes the slot the ceiling leaves"

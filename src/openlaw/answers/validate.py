@@ -197,6 +197,8 @@ class Source(BaseModel):
     headnote: str | None = None
     #: See `RetrievedChunk.official_source`.
     official_source: bool = True
+    #: See `RetrievedChunk.tribunal`.
+    tribunal: str | None = None
 
 
 class DocumentCitation(BaseModel):
@@ -460,6 +462,7 @@ def _build_sources(
                     headnote=chunk.headnote,
                     authority=chunk.authority,
                     official_source=chunk.official_source,
+                    tribunal=chunk.tribunal,
                 )
             )
 

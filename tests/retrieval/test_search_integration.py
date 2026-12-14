@@ -128,7 +128,8 @@ def test_hybrid_search_labels_other_high_courts_as_persuasive(
     assert result
     for chunk in result:
         assert chunk.source_url
-        if chunk.court_code in other_high_courts:
+        if chunk.court_code in other_high_courts or chunk.tribunal:
+            # Another State's High Court, or a tribunal: neither binds here.
             assert chunk.authority is Authority.PERSUASIVE, chunk.chunk_id
         else:
             assert chunk.authority is Authority.BINDING, chunk.chunk_id

@@ -426,3 +426,47 @@ class TestUnofficialCopies:
         doc = get_document(object(), _settings(), SOURCE_STATUTE, "mca-1")
 
         assert doc.official_source is False
+
+
+class TestTribunalDecisions:
+    """A tribunal decision must never come back labelled as a court judgment.
+
+    Regression for an automated security review finding: the source of a
+    reassembled document was `SOURCE_HC if collection == HC_COLLECTION else
+    SOURCE_SC`, so a tribunal decision fetched in full was labelled a
+    Supreme Court judgment -- the most binding authority there is.
+    """
+
+    def _tribunal_point(self, index: int, text: str) -> dict[str, Any]:
+        point = _point(index, f"drat:abab:{index}", text, case_id="drat:abab")
+        point["payload"].update(
+            tribunal_name="DEBT RECOVERY APPELLATE TRIBUNAL - DELHI",
+            title="PC JEWELLER LTD v. STATE BANK OF INDIA",
+            court_code=None,
+        )
+        return point
+
+    def test_a_tribunal_decision_fetched_in_full_is_labelled_a_tribunal(self) -> None:
+        from openlaw.mcp.schemas import SOURCE_TRIBUNAL
+        from openlaw.tribunals.index import TRIBUNALS_COLLECTION
+
+        client = _ScrollClient([[self._tribunal_point(0, "first"), self._tribunal_point(1, "second")]])
+
+        doc = fetch_full_judgment(client, URL, TRIBUNALS_COLLECTION, "drat:abab", 100_000)
+
+        assert doc is not None
+        assert doc.source == SOURCE_TRIBUNAL, "never SOURCE_SC"
+        assert doc.metadata.tribunal == "DEBT RECOVERY APPELLATE TRIBUNAL - DELHI"
+
+    def test_an_unknown_collection_is_an_error_not_the_supreme_court(self) -> None:
+        with pytest.raises(ValueError):
+            fetch_full_judgment(_ScrollClient([[_point(0, "c", "t")]]), URL, "some_other_collection", "C1", 100_000)
+
+    def test_a_search_hit_names_its_tribunal(self, monkeypatch) -> None:
+        chunk = _chunk("drat:abab:0", case_id="drat:abab", tribunal="DEBT RECOVERY APPELLATE TRIBUNAL - DELHI")
+        monkeypatch.setattr(service, "search_many", lambda *a, **k: (chunk,))
+
+        hits = search_indian_law(object(), _Embedder(), _settings(), "pre-deposit")
+
+        assert hits[0].source == "openlaw_tribunal"
+        assert hits[0].tribunal == "DEBT RECOVERY APPELLATE TRIBUNAL - DELHI"
