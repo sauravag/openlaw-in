@@ -95,6 +95,7 @@ from openlaw.corpus.high_courts import (
 from openlaw.index.hc_upsert import HC_COLLECTION
 from openlaw.index.sparse import token_index, tokenise
 from openlaw.index.upsert import SC_COLLECTION
+from openlaw.corpus.issuers import issuer_name
 from openlaw.index.validation import citation_url
 from openlaw.tribunals.index import TRIBUNALS_COLLECTION
 from openlaw.retrieval.context import Authority, ChunkKind, RetrievedChunk
@@ -296,6 +297,7 @@ def chunk_from_point(point: dict[str, Any]) -> RetrievedChunk | None:
             source_url=cited.url,
             official_source=cited.official,
             tribunal=payload.get("tribunal_name"),
+            issuer=issuer_name(payload),
             score=float(point.get("score") or 0.0),
             kind=kind,
             title=payload.get("title"),

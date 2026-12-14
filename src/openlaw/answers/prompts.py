@@ -137,6 +137,13 @@ about what the person's document says go in "document_claims" and cite \
 excerpt ids. Never put an excerpt id in "claims" or a chunk_id in \
 "document_claims", and never put both kinds of statement in one claim -- \
 split them into two.
+   Put chunk_ids ONLY in a claim's "chunk_ids" list. Never write a chunk_id \
+or an excerpt id inside the text of a claim: the reader is shown each \
+source separately.
+   When a provision's heading names the body that issued it (for example \
+"Central Administrative Tribunal: ..."), attribute the rule to that body \
+and no other. Never present one tribunal's or regulator's rule as \
+another's.
 10. Earlier turns of this conversation are shown to you as statements that \
 were already verified, each with the ids that support it. You may refer to \
 them, but if you restate one you must cite its ids again from the excerpts \
@@ -281,6 +288,10 @@ def _render_chunk(chunk: RetrievedChunk) -> list[str]:
     heading = chunk.title or chunk.court_code or chunk.kind.value
     if chunk.tribunal:
         heading = f"{chunk.tribunal}: {heading}"
+    elif chunk.issuer and chunk.issuer not in heading:
+        # A regulator's title often omits who made the rule; without this a
+        # CAT rule was read as the DRT's own.
+        heading = f"{chunk.issuer}: {heading}"
     lines = ["", f"[chunk_id: {chunk.chunk_id}] ({heading})"]
     if chunk.headnote:
         lines.append(f"Headnote: {chunk.headnote}")

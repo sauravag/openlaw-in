@@ -87,7 +87,13 @@ function SourceItem({ source, strings }: { source: SourceCard; strings: UIString
   const label = sourceLabel(source, kind, strings)
   // A tribunal decision is a judgment, but never a court's: it names its
   // tribunal where a court judgment would say "Court judgment".
-  const kindText = source.tribunal ? strings.sourceTribunalDecision(source.tribunal) : kindLabel(kind, strings)
+  // A regulator instrument names its issuer: a title like "211 Procedure
+  // Rules 1987" does not say it is the Central Administrative Tribunal's.
+  const kindText = source.tribunal
+    ? strings.sourceTribunalDecision(source.tribunal)
+    : source.issuer
+      ? `${kindLabel(kind, strings)} · ${source.issuer}`
+      : kindLabel(kind, strings)
   const host = sourceHost(source.source_url)
   const isLinkable = isSafeSourceUrl(source.source_url)
 
