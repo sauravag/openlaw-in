@@ -95,3 +95,15 @@ def test_every_point_has_dense_and_sparse_vectors(tmp_path: Path) -> None:
 
     assert qdrant.points and all(set(p["vector"]) == {"dense", "sparse"} for p in qdrant.points)
     assert all(p["payload"]["corpus_version"] == "v2026.12" for p in qdrant.points)
+
+
+def test_repeat_listings_of_one_pdf_are_counted_once_even_unmarked(tmp_path: Path) -> None:
+    """A log written before deduplication existed carries no `duplicate_of`."""
+    collected = _collected(tmp_path)
+    rows = [json.loads(line) for line in (collected / "decisions.jsonl").read_text().splitlines()]
+    rows = [r for r in rows if not r.get("duplicate_of")] + [_row("a" * 64, diary_number="999/2025")]
+    (collected / "decisions.jsonl").write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+
+    report = build_tribunal_index(collected, _Qdrant(), _Embedder(), "http://q", "v2026.12")
+
+    assert report["decisions"] == 2 and report["duplicates"] == 1 and report["kept"] == 1

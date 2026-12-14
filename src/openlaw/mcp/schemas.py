@@ -68,6 +68,9 @@ class SearchHit(BaseModel):
     #: False when `url` is Vaquill's hosted copy of an instrument that has no
     #: government page. A client must not present it as the official text.
     official_source: bool = True
+    #: The tribunal that decided it, for `openlaw_tribunal`; None for courts.
+    #: A tribunal decision is persuasive only: it binds no court.
+    tribunal: str | None = None
 
 
 class DocumentMetadata(BaseModel):
@@ -79,6 +82,9 @@ class DocumentMetadata(BaseModel):
     court_code: str | None = None
     decision_date: str | None = None
     judges: tuple[str, ...] = ()
+    #: The tribunal that decided it, for `openlaw_tribunal`; None for courts.
+    #: A tribunal decision is persuasive only: it binds no court.
+    tribunal: str | None = None
     #: How many chunks were assembled. A reader comparing this against a
     #: suspiciously short `text` can tell that something was dropped.
     chunk_count: int = 0

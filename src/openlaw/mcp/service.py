@@ -70,6 +70,9 @@ JUDGMENT_COLLECTIONS = {
     SOURCE_HC: HC_COLLECTION,
     SOURCE_TRIBUNAL: TRIBUNALS_COLLECTION,
 }
+#: The inverse: which source a reassembled document is, by the collection it
+#: came from. Built from the map above so the two cannot drift apart.
+SOURCE_FOR_COLLECTION = {collection: source for source, collection in JUDGMENT_COLLECTIONS.items()}
 
 
 class UnknownStateError(ValueError):
@@ -114,6 +117,7 @@ def _hit_from_chunk(chunk: RetrievedChunk) -> SearchHit:
         decision_date=chunk.decision_date,
         url=chunk.source_url,
         official_source=chunk.official_source,
+        tribunal=chunk.tribunal,
     )
 
 
@@ -288,7 +292,11 @@ def fetch_full_judgment(
         (chunk for _, chunk in ordered if chunk.source_url),
         ordered[0][1],
     )
-    source = SOURCE_HC if collection == HC_COLLECTION else SOURCE_SC
+    # Explicit, never a fallback: defaulting an unrecognised collection to the
+    # Supreme Court once labelled every tribunal decision as binding law.
+    source = SOURCE_FOR_COLLECTION.get(collection)
+    if source is None:
+        raise ValueError(f"no OpenLaw source for collection {collection!r}")
     return DocumentPayload(
         source=source,
         source_id=case_id,
@@ -304,6 +312,7 @@ def fetch_full_judgment(
             court_code=first.court_code,
             decision_date=first.decision_date,
             judges=first.judges,
+            tribunal=first.tribunal,
             chunk_count=len(ordered),
         ),
     )

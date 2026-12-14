@@ -53,7 +53,15 @@ def _ensure_collection(client: _Client, qdrant_url: str) -> None:
 
 def _kept(collected: Path) -> tuple[list[tuple[dict[str, Any], DecisionChunk]], dict[str, int]]:
     rows = [json.loads(line) for line in (collected / "decisions.jsonl").read_text().splitlines() if line.strip()]
-    unique = [row for row in rows if not row.get("duplicate_of")]
+    # One decision per PDF, by content: `duplicate_of` marks repeats in new
+    # logs, and the hash catches them in logs written before it existed.
+    unique: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for row in rows:
+        if row.get("duplicate_of") or row["sha256"] in seen:
+            continue
+        seen.add(row["sha256"])
+        unique.append(row)
     chunks: list[tuple[dict[str, Any], DecisionChunk]] = []
     kept = 0
     for row in unique:
