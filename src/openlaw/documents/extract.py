@@ -642,13 +642,22 @@ def _paragraphs(text: str) -> list[str]:
     return [p.strip() for p in _PARAGRAPH_BOUNDARY.split(stripped) if p.strip()]
 
 
-def _chunk_text(text: str) -> list[str]:
+def chunk_text(text: str, max_chars: int = MAX_EXCERPT_CHARS) -> list[str]:
+    """Split `text` into pieces of at most `max_chars`, on paragraph boundaries.
+
+    The upload excerpts use the default; the tribunal index passes a larger
+    size to match the High Court chunks it is searched beside.
+    """
+    return _chunk_text(text, max_chars)
+
+
+def _chunk_text(text: str, max_chars: int = MAX_EXCERPT_CHARS) -> list[str]:
     chunks: list[str] = []
     current = ""
     for paragraph in _paragraphs(text):
-        for piece in _split_paragraph(paragraph):
+        for piece in _split_paragraph(paragraph, max_chars):
             candidate = f"{current}\n\n{piece}" if current else piece
-            if len(candidate) <= MAX_EXCERPT_CHARS:
+            if len(candidate) <= max_chars:
                 current = candidate
                 continue
             if current:
@@ -659,7 +668,7 @@ def _chunk_text(text: str) -> list[str]:
     return chunks
 
 
-def _split_paragraph(paragraph: str) -> list[str]:
+def _split_paragraph(paragraph: str, max_chars: int = MAX_EXCERPT_CHARS) -> list[str]:
     """Split one paragraph into pieces of at most `MAX_EXCERPT_CHARS`,
     breaking only on whitespace between words.
 
@@ -668,21 +677,21 @@ def _split_paragraph(paragraph: str) -> list[str]:
     where the char cap wins over the never-mid-word rule, since an excerpt
     that could silently exceed the cap is the worse failure of the two.
     """
-    if len(paragraph) <= MAX_EXCERPT_CHARS:
+    if len(paragraph) <= max_chars:
         return [paragraph]
 
     pieces: list[str] = []
     current = ""
     for word in paragraph.split(" "):
         candidate = f"{current} {word}" if current else word
-        if len(candidate) <= MAX_EXCERPT_CHARS:
+        if len(candidate) <= max_chars:
             current = candidate
             continue
         if current:
             pieces.append(current)
-        if len(word) > MAX_EXCERPT_CHARS:
+        if len(word) > max_chars:
             pieces.extend(
-                word[i : i + MAX_EXCERPT_CHARS] for i in range(0, len(word), MAX_EXCERPT_CHARS)
+                word[i : i + max_chars] for i in range(0, len(word), max_chars)
             )
             current = ""
         else:

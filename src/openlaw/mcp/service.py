@@ -42,6 +42,7 @@ from openlaw.mcp.schemas import (
     SOURCE_HC,
     SOURCE_SC,
     SOURCE_STATUTE,
+    SOURCE_TRIBUNAL,
     TRUNCATION_NOTICE,
     DocumentMetadata,
     DocumentPayload,
@@ -50,6 +51,7 @@ from openlaw.mcp.schemas import (
 )
 from openlaw.retrieval.context import ChunkKind, RetrievedChunk
 from openlaw.retrieval.fetch import fetch_chunks_by_id
+from openlaw.tribunals.index import TRIBUNALS_COLLECTION
 from openlaw.retrieval.search import HIGH_COURT_CODES, chunk_from_point, search_many
 
 logger = logging.getLogger(__name__)
@@ -63,7 +65,11 @@ SCROLL_PAGE = 256
 CHUNK_SEPARATOR = "\n\n"
 
 #: Which collection holds a judgment, given the source a caller named.
-JUDGMENT_COLLECTIONS = {SOURCE_SC: SC_COLLECTION, SOURCE_HC: HC_COLLECTION}
+JUDGMENT_COLLECTIONS = {
+    SOURCE_SC: SC_COLLECTION,
+    SOURCE_HC: HC_COLLECTION,
+    SOURCE_TRIBUNAL: TRIBUNALS_COLLECTION,
+}
 
 
 class UnknownStateError(ValueError):
@@ -84,6 +90,8 @@ def source_for_chunk(chunk: RetrievedChunk) -> str:
     """
     if chunk.kind == ChunkKind.PROVISION:
         return SOURCE_STATUTE
+    if chunk.tribunal:
+        return SOURCE_TRIBUNAL
     if chunk.court_code and chunk.court_code in HIGH_COURT_CODES:
         return SOURCE_HC
     return SOURCE_SC

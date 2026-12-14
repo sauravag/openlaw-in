@@ -82,6 +82,7 @@ statute floor and dedupe apply to the fused result.
 import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
+import httpx
 from typing import Any, Protocol
 
 from pydantic import ValidationError
@@ -95,19 +96,25 @@ from openlaw.index.hc_upsert import HC_COLLECTION
 from openlaw.index.sparse import token_index, tokenise
 from openlaw.index.upsert import SC_COLLECTION
 from openlaw.index.validation import citation_url
+from openlaw.tribunals.index import TRIBUNALS_COLLECTION
 from openlaw.retrieval.context import Authority, ChunkKind, RetrievedChunk
 from openlaw.retrieval.pool import select_pool
 
 logger = logging.getLogger(__name__)
 
 ACTS_INDIA_V1 = "acts_india_v1"
-SEARCH_COLLECTIONS: tuple[str, ...] = (ACTS_INDIA_V1, SC_COLLECTION, HC_COLLECTION)
+SEARCH_COLLECTIONS: tuple[str, ...] = (ACTS_INDIA_V1, SC_COLLECTION, HC_COLLECTION, TRIBUNALS_COLLECTION)
+#: Collections a deployment may not have: a self-hosted corpus fetched
+#: before tribunal decisions were published. A 404 from one of these is "no
+#: hits", never a failed search; a missing core collection still fails loudly.
+OPTIONAL_COLLECTIONS: frozenset[str] = frozenset({TRIBUNALS_COLLECTION})
 # Every registered High Court's jurisdiction code -- the set `court_codes`
 # must intersect for `_collections_to_search` to include HC_COLLECTION.
 HIGH_COURT_CODES: frozenset[str] = frozenset(
     court.vaquill_court_code for court in HIGH_COURTS.values()
 )
 PREFETCH_MULTIPLIER = 4
+COLLECTION_NOT_FOUND = 404
 SPARSE_QUERY_WEIGHT = 1.0
 # Standard reciprocal-rank-fusion constant (Qdrant, Elasticsearch, and the
 # original Cormack et al. RRF paper all use 60) -- large enough that a hit's
@@ -173,6 +180,10 @@ def authority_for(
     """
     if chunk.kind != ChunkKind.JUDGMENT:
         return Authority.BINDING
+    if chunk.tribunal is not None:
+        # A tribunal binds no court. Checked before `court_code`: a tribunal
+        # decision has none, and no court code means the Supreme Court below.
+        return Authority.PERSUASIVE
     if chunk.court_code is None or chunk.court_code not in HIGH_COURT_CODES:
         return Authority.BINDING
     if court_codes and chunk.court_code in court_codes:
@@ -284,6 +295,7 @@ def chunk_from_point(point: dict[str, Any]) -> RetrievedChunk | None:
             text=str(payload.get("text") or ""),
             source_url=cited.url,
             official_source=cited.official,
+            tribunal=payload.get("tribunal_name"),
             score=float(point.get("score") or 0.0),
             kind=kind,
             title=payload.get("title"),
@@ -313,7 +325,12 @@ def _search_collection(
         json=request,
         timeout=30,
     )
-    response.raise_for_status()
+    try:
+        response.raise_for_status()
+    except httpx.HTTPStatusError as error:
+        if collection in OPTIONAL_COLLECTIONS and error.response.status_code == COLLECTION_NOT_FOUND:
+            return []
+        raise
     points = response.json()["result"]["points"]
     chunks = (chunk_from_point(point) for point in points)
     return [chunk for chunk in chunks if chunk is not None]
@@ -467,6 +484,11 @@ def _targets_for(court_codes: tuple[str, ...] | None) -> tuple[_SearchTarget, ..
             targets.append(
                 _SearchTarget(collection, Authority.BINDING, _state_filter(court_codes))
             )
+            continue
+        if collection == TRIBUNALS_COLLECTION:
+            # Nationwide and never scoped: a tribunal's reasoning can guide a
+            # reader anywhere and binds them nowhere.
+            targets.append(_SearchTarget(collection, Authority.PERSUASIVE))
             continue
         targets.append(_SearchTarget(collection, Authority.BINDING))
     return tuple(targets)

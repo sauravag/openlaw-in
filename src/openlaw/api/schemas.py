@@ -347,6 +347,9 @@ class SourceCard(BaseModel):
     #: page. The reader must be told; the browser must not infer it from a
     #: hostname.
     official_source: bool = True
+    #: The tribunal that decided it, for a tribunal decision; None otherwise.
+    #: On the wire so the browser labels it without guessing from a URL.
+    tribunal: str | None = None
     #: Whether this authority BINDS the reader's own jurisdiction or is a
     #: ruling from another State's High Court that merely persuades. On the
     #: wire for the same reason `kind` is: the browser must not have to infer
@@ -848,6 +851,7 @@ def to_response(
                 decision_date=source.decision_date,
                 judges=source.judges,
                 official_source=source.official_source,
+                tribunal=source.tribunal,
                 headnote=source.headnote,
                 authority=source.authority,
             )

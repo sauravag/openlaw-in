@@ -307,3 +307,21 @@ describe('AnswerView: a persuasive-only answer is not headed as law', () => {
     ).not.toBeInTheDocument()
   })
 })
+
+describe('an answer whose only law is tribunal decisions', () => {
+  const drat = card({
+    chunk_id: 'drat:abab:0',
+    kind: 'judgment',
+    case_id: 'drat:abab',
+    authority: 'persuasive',
+    tribunal: 'DEBT RECOVERY APPELLATE TRIBUNAL - DELHI',
+  })
+
+  it('is framed as what tribunals decided, not as other States’ courts', () => {
+    render(<AnswerView data={{ ...baseAnswer, sources: [drat] }} />)
+
+    const strings = getStrings('en')
+    expect(screen.getByText(strings.tribunalOnlyHeading)).toBeInTheDocument()
+    expect(screen.queryByText(strings.persuasiveOnlyHeading)).toBeNull()
+  })
+})

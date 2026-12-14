@@ -262,9 +262,25 @@ PERSUASIVE_INSTRUCTION = (
 )
 
 
+#: Heads tribunal decisions. A tribunal is not a court of any State, so these
+#: are never put under the High Court heading above.
+TRIBUNAL_HEADING = "## Tribunal decisions — persuasive, they bind no court"
+TRIBUNAL_INSTRUCTION = (
+    "These are decisions of specialised tribunals (for example a Debts "
+    "Recovery Appellate Tribunal). They do NOT bind any court or the reader. "
+    "You may use their reasoning to explain how a tribunal has decided a "
+    "similar matter, and you must name the tribunal and say plainly that it "
+    "is a tribunal decision, not a court judgment. Never present one as the "
+    "law that governs the reader, and prefer binding authority wherever it "
+    "answers the question."
+)
+
+
 def _render_chunk(chunk: RetrievedChunk) -> list[str]:
     """Render one chunk as its excerpt lines."""
     heading = chunk.title or chunk.court_code or chunk.kind.value
+    if chunk.tribunal:
+        heading = f"{chunk.tribunal}: {heading}"
     lines = ["", f"[chunk_id: {chunk.chunk_id}] ({heading})"]
     if chunk.headnote:
         lines.append(f"Headnote: {chunk.headnote}")
@@ -318,11 +334,20 @@ def _render_source_excerpts(
     lines = ["Source excerpts:", "", BINDING_HEADING]
     for chunk in context.binding_chunks:
         lines.extend(_render_chunk(chunk))
-    lines.append("")
-    lines.append(_persuasive_heading(state))
-    lines.append(PERSUASIVE_INSTRUCTION)
-    for chunk in persuasive:
-        lines.extend(_render_chunk(chunk))
+    courts = [chunk for chunk in persuasive if not chunk.tribunal]
+    tribunals = [chunk for chunk in persuasive if chunk.tribunal]
+    if courts:
+        lines.append("")
+        lines.append(_persuasive_heading(state))
+        lines.append(PERSUASIVE_INSTRUCTION)
+        for chunk in courts:
+            lines.extend(_render_chunk(chunk))
+    if tribunals:
+        lines.append("")
+        lines.append(TRIBUNAL_HEADING)
+        lines.append(TRIBUNAL_INSTRUCTION)
+        for chunk in tribunals:
+            lines.extend(_render_chunk(chunk))
     return "\n".join(lines)
 
 

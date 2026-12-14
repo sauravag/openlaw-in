@@ -64,6 +64,10 @@ class RetrievedChunk(BaseModel):
     #: False when `source_url` is the copy Vaquill hosts rather than a
     #: government page (`openlaw.index.validation.citation_url`), so the
     #: reader is told so rather than shown a private mirror as the official text.
+    #: The tribunal that decided it, for a decision from `tribunals_v1`;
+    #: None for every other chunk. A tribunal decision is a JUDGMENT that never
+    #: binds the reader (`openlaw.retrieval.search.authority_for`).
+    tribunal: str | None = None
     official_source: bool = True
     #: Defaults to BINDING because every chunk retrieval can produce without
     #: knowing a jurisdiction genuinely binds: statutes are already scoped by

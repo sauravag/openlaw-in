@@ -72,6 +72,10 @@ export default function AnswerView({ data, showCrisis = true }: AnswerViewProps)
   // anti-goal. Labelling the sources was not enough on its own: the heading
   // above them said "law" regardless.
   const hasBindingLaw = data.sources.some((source) => source.authority === 'binding')
+  // With no binding law, the frame names what was found instead: tribunal
+  // decisions alone are not "courts in other States".
+  const onlyTribunals =
+    !hasBindingLaw && hasCitedLaw && data.sources.every((source) => Boolean(source.tribunal))
 
   return (
     <article className="flex flex-col gap-6">
@@ -89,7 +93,11 @@ export default function AnswerView({ data, showCrisis = true }: AnswerViewProps)
       >
         {hasCitedLaw && (
           <h2 className="text-sm font-bold text-muted">
-            {hasBindingLaw ? strings.answerHeading : strings.persuasiveOnlyHeading}
+            {hasBindingLaw
+              ? strings.answerHeading
+              : onlyTribunals
+                ? strings.tribunalOnlyHeading
+                : strings.persuasiveOnlyHeading}
           </h2>
         )}
         <p className="text-lg leading-relaxed whitespace-pre-line text-ink">{data.answer}</p>
@@ -100,7 +108,9 @@ export default function AnswerView({ data, showCrisis = true }: AnswerViewProps)
           <p className="border-l-2 border-line pl-3 text-sm leading-relaxed text-muted">
             {hasBindingLaw
               ? strings.answerFramingNote
-              : strings.persuasiveOnlyFramingNote}
+              : onlyTribunals
+                ? strings.tribunalOnlyFramingNote
+                : strings.persuasiveOnlyFramingNote}
           </p>
         )}
       </div>

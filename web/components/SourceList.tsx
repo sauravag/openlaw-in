@@ -85,6 +85,9 @@ function sourceLabel(source: SourceCard, kind: SourceKind, strings: UIStrings): 
 function SourceItem({ source, strings }: { source: SourceCard; strings: UIStrings }) {
   const kind = classifySource(source)
   const label = sourceLabel(source, kind, strings)
+  // A tribunal decision is a judgment, but never a court's: it names its
+  // tribunal where a court judgment would say "Court judgment".
+  const kindText = source.tribunal ? strings.sourceTribunalDecision(source.tribunal) : kindLabel(kind, strings)
   const host = sourceHost(source.source_url)
   const isLinkable = isSafeSourceUrl(source.source_url)
 
@@ -96,9 +99,9 @@ function SourceItem({ source, strings }: { source: SourceCard; strings: UIString
         </svg>
       </span>
       <div className="min-w-0 flex-1">
-        {label !== kindLabel(kind, strings) && (
+        {label !== kindText && (
           <p className={`text-xs font-bold ${KIND_TEXT_CLASSES[kind]}`}>
-            {kindLabel(kind, strings)}
+            {kindText}
           </p>
         )}
         {isLinkable ? (
@@ -191,9 +194,13 @@ export default function SourceList({ sources, language }: SourceListProps) {
   // applies is the harm this split exists to prevent; labelling binding law
   // as persuasive is only over-cautious, so that is the direction to fail in.
   const binding = sources.filter((source) => source.authority === 'binding')
-  const persuasive = sources.filter((source) => source.authority !== 'binding')
+  const nonBinding = sources.filter((source) => source.authority !== 'binding')
+  // Tribunals are not other States' High Courts, so they never share that
+  // group or its note.
+  const persuasive = nonBinding.filter((source) => !source.tribunal)
+  const tribunals = nonBinding.filter((source) => source.tribunal)
 
-  if (persuasive.length === 0) {
+  if (nonBinding.length === 0) {
     return (
       <SourceGroup
         heading={strings.sourcesHeading}
@@ -212,12 +219,22 @@ export default function SourceList({ sources, language }: SourceListProps) {
           strings={strings}
         />
       )}
-      <SourceGroup
-        heading={strings.persuasiveSourcesHeading}
-        note={strings.persuasiveSourcesNote}
-        sources={persuasive}
-        strings={strings}
-      />
+      {persuasive.length > 0 && (
+        <SourceGroup
+          heading={strings.persuasiveSourcesHeading}
+          note={strings.persuasiveSourcesNote}
+          sources={persuasive}
+          strings={strings}
+        />
+      )}
+      {tribunals.length > 0 && (
+        <SourceGroup
+          heading={strings.tribunalSourcesHeading}
+          note={strings.tribunalSourcesNote}
+          sources={tribunals}
+          strings={strings}
+        />
+      )}
     </div>
   )
 }

@@ -43,6 +43,11 @@ export interface UIStrings {
    * reason to know, so the copy never uses it.
    */
   persuasiveSourcesNote: string;
+  tribunalSourcesHeading: string;
+  tribunalSourcesNote: string;
+  tribunalOnlyHeading: string;
+  tribunalOnlyFramingNote: string;
+  sourceTribunalDecision: (tribunal: string) => string;
   corpusNote: (corpusVersion: string) => string;
   unanswerableSuffix: string;
   quotaRemainingLabel: string;
@@ -230,6 +235,16 @@ const EN: UIStrings = {
   timeoutError: "The request took too long. Please check your connection and try again.",
   sourcesHeading: "Where this comes from",
   persuasiveSourcesHeading: "From other States' High Courts",
+  tribunalSourcesHeading: "Tribunal decisions",
+  tribunalSourcesNote:
+    "Decisions of specialised tribunals. They do not bind any court, but " +
+    "they show how a tribunal has decided similar disputes.",
+  tribunalOnlyHeading: "What tribunals have decided",
+  tribunalOnlyFramingNote:
+    "We could not find a law or court ruling that settles this. Below is how " +
+    "specialised tribunals have decided similar disputes. It does not bind " +
+    "any court, but it can help you understand and argue your case.",
+  sourceTribunalDecision: (tribunal) => `Tribunal decision · ${tribunal}`,
   persuasiveOnlyHeading: "What courts in other States have held",
   persuasiveOnlyFramingNote:
     "We could not find the law that applies where you live. Below is how " +
@@ -382,6 +397,16 @@ const HI: UIStrings = {
   timeoutError: "अनुरोध में बहुत समय लग गया। कृपया अपना कनेक्शन जाँचें और दोबारा प्रयास करें।",
   sourcesHeading: "यह जानकारी कहाँ से है",
   persuasiveSourcesHeading: "अन्य राज्यों के उच्च न्यायालयों से",
+  tribunalSourcesHeading: "न्यायाधिकरण के निर्णय",
+  tribunalSourcesNote:
+    "विशेष न्यायाधिकरणों के निर्णय। ये किसी न्यायालय पर बाध्यकारी नहीं हैं, लेकिन " +
+    "दिखाते हैं कि किसी न्यायाधिकरण ने ऐसे ही विवादों में क्या निर्णय दिया है।",
+  tribunalOnlyHeading: "न्यायाधिकरणों ने क्या निर्णय दिया है",
+  tribunalOnlyFramingNote:
+    "हमें ऐसा क़ानून या न्यायालय का फ़ैसला नहीं मिला जो इस प्रश्न का उत्तर दे। नीचे " +
+    "बताया गया है कि विशेष न्यायाधिकरणों ने ऐसे ही विवादों में क्या निर्णय दिया है। " +
+    "यह किसी न्यायालय पर बाध्यकारी नहीं है, लेकिन आपका पक्ष समझने और रखने में मदद कर सकता है।",
+  sourceTribunalDecision: (tribunal) => `न्यायाधिकरण का निर्णय · ${tribunal}`,
   persuasiveOnlyHeading: "अन्य राज्यों के न्यायालयों ने क्या कहा है",
   persuasiveOnlyFramingNote:
     "हमें वह क़ानून नहीं मिला जो आपके राज्य में लागू होता है। नीचे बताया गया " +

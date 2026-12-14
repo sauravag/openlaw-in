@@ -72,6 +72,13 @@ export interface SourceCard {
    * existed lacks it; only an explicit `false` is labelled unofficial.
    */
   official_source?: boolean
+  /**
+   * The tribunal that decided it (e.g. a Debts Recovery Appellate Tribunal),
+   * for a tribunal decision. Absent or null for every court judgment and
+   * statute. A tribunal decision is always persuasive and is never shown as
+   * another State's High Court.
+   */
+  tribunal?: string | null
 }
 
 /**

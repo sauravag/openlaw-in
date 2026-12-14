@@ -17,8 +17,11 @@ SOURCE_STATUTE = "openlaw_statute"
 SOURCE_SC = "openlaw_sc"
 #: A High Court judgment, addressed by `case_id`.
 SOURCE_HC = "openlaw_hc"
+#: A tribunal decision (e.g. a DRAT final order), addressed by `case_id`.
+#: Persuasive only: a tribunal binds no court.
+SOURCE_TRIBUNAL = "openlaw_tribunal"
 
-SOURCES: tuple[str, ...] = (SOURCE_STATUTE, SOURCE_SC, SOURCE_HC)
+SOURCES: tuple[str, ...] = (SOURCE_STATUTE, SOURCE_SC, SOURCE_HC, SOURCE_TRIBUNAL)
 
 #: The consumer's vocabulary, not ours: it maps these onto its own citation
 #: kinds, so the strings are a contract rather than a description.

@@ -293,7 +293,9 @@ def test_search_omits_the_high_court_collection_by_default() -> None:
 
     urls = {url for url, _ in client.requests}
     assert not any(HC_COLLECTION in url for url in urls)
-    assert len(client.requests) == 2
+    # Statutes, the Supreme Court and tribunal decisions (persuasive, never
+    # scoped) -- three requests, none of them to the High Court collection.
+    assert len(client.requests) == 3
 
 
 def test_search_omits_the_high_court_collection_for_a_non_high_court_jurisdiction() -> None:
@@ -747,7 +749,7 @@ def test_search_many_runs_every_query_against_every_collection() -> None:
         limit=16, statute_floor=8,
     )
 
-    assert len(client.requests) == 2 * 2  # two queries x acts + SC
+    assert len(client.requests) == 2 * 3  # two queries x (acts + SC + tribunals)
     sparse_queries = {
         tuple(next(e for e in body["prefetch"] if e["using"] == "sparse")["query"]["nearest"]["indices"])
         for _, body in client.requests
