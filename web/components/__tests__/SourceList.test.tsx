@@ -285,3 +285,23 @@ describe('tribunal decisions', () => {
     expect(screen.getByRole('heading', { name: 'न्यायाधिकरण के निर्णय' })).toBeInTheDocument()
   })
 })
+
+describe('a regulator instrument', () => {
+  it('says who issued it, so one tribunal’s rule is never read as another’s', () => {
+    const catRule = card({
+      chunk_id: 'REG_TRIB_CAT_211procedurerules1987_s015',
+      title: '211 Procedure Rules 1987',
+      issuer: 'Central Administrative Tribunal',
+    })
+
+    render(<SourceList sources={[catRule]} language="en" />)
+
+    expect(screen.getByText('Act or regulation · Central Administrative Tribunal')).toBeInTheDocument()
+  })
+
+  it('shows the plain kind when no issuer is known', () => {
+    render(<SourceList sources={[statute]} language="en" />)
+
+    expect(screen.getByText('Act or regulation')).toBeInTheDocument()
+  })
+})

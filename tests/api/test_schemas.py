@@ -467,3 +467,31 @@ def test_a_source_card_publishes_whether_its_link_is_the_official_text() -> None
     )
     assert hosted.model_dump()["official_source"] is False
     assert SourceCard(chunk_id="a1", source_url="https://indiacode.nic.in/a1", kind=ChunkKind.PROVISION).official_source is True
+
+
+def test_a_chunk_id_written_into_claim_text_never_reaches_the_reader() -> None:
+    """Seen live: "...restore the case (REG_TRIB_CAT_211procedurerules1987_s015)."
+    The citation is the source card; a raw id in the sentence is noise."""
+    from openlaw.answers.schema import Claim
+    from openlaw.api.schemas import render_claim_answer
+
+    claims = (
+        Claim(text="The Tribunal shall restore the case (REG_TRIB_CAT_x_s015).", chunk_ids=("REG_TRIB_CAT_x_s015",)),
+        Claim(text="The appeal was restored [2007_INSC_341_000] on cause shown.", chunk_ids=("2007_INSC_341_000",)),
+        Claim(text="See 2019_INSC_147_002 for the costs.", chunk_ids=("2019_INSC_147_002",)),
+    )
+
+    rendered = render_claim_answer(claims, "en")
+
+    assert "REG_TRIB_CAT_x_s015" not in rendered and "2007_INSC_341_000" not in rendered and "2019_INSC_147_002" not in rendered
+    assert "The Tribunal shall restore the case." in rendered
+    assert "The appeal was restored on cause shown." in rendered
+
+
+def test_text_that_merely_resembles_an_id_is_left_alone() -> None:
+    from openlaw.answers.schema import Claim
+    from openlaw.api.schemas import render_claim_answer
+
+    claims = (Claim(text="Section 13(2) of the Act (as amended in 2016) applies.", chunk_ids=("acts_s13",)),)
+
+    assert render_claim_answer(claims, "en") == "Section 13(2) of the Act (as amended in 2016) applies."

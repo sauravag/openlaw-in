@@ -151,3 +151,31 @@ class TestApi:
 class TestMcp:
     def test_a_tribunal_chunk_is_its_own_mcp_source(self) -> None:
         assert source_for_chunk(_tribunal_chunk()) == SOURCE_TRIBUNAL == "openlaw_tribunal"
+
+
+class TestIssuer:
+    CAT_RULE = {
+        "chunk_id": "REG_TRIB_CAT_211procedurerules1987_s015",
+        "text": "Act: 211 Procedure Rules 1987 (1987) | India | Regulatory | In Force\nSection 15: Action on application for default.",
+        "source_url": "https://acts-india.vaquill.ai/REG_TRIB_CAT_211procedurerules1987/act.pdf",
+        "title": "211 Procedure Rules 1987",
+        "category": "regulatory",
+        "department": "trib-cat",
+        "ministry": "TRIB-CAT",
+    }
+
+    def test_a_regulator_chunk_carries_its_issuer(self) -> None:
+        chunk = chunk_from_point({"score": 0.5, "payload": self.CAT_RULE})
+        assert chunk is not None and chunk.issuer == "Central Administrative Tribunal"
+
+    def test_the_model_is_told_who_issued_the_rule(self) -> None:
+        chunk = chunk_from_point({"score": 0.5, "payload": self.CAT_RULE})
+        message = str(build_context_message(RetrievalContext(query="q", chunks=(chunk,))))
+        assert "(Central Administrative Tribunal: 211 Procedure Rules 1987)" in message
+
+    def test_the_source_card_carries_the_issuer(self) -> None:
+        chunk = chunk_from_point({"score": 0.5, "payload": self.CAT_RULE})
+        context = RetrievalContext(query="q", chunks=(chunk,))
+        source = _build_sources((Claim(text="Restoration within 30 days.", chunk_ids=(chunk.chunk_id,)),), context)[0]
+        assert source.issuer == "Central Administrative Tribunal"
+        assert SourceCard(chunk_id="x", source_url="https://x.gov.in", kind=ChunkKind.PROVISION, issuer=source.issuer).issuer == source.issuer

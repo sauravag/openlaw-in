@@ -79,6 +79,11 @@ export interface SourceCard {
    * another State's High Court.
    */
   tribunal?: string | null
+  /**
+   * Who issued a regulator instrument ("Central Administrative Tribunal"),
+   * when the corpus records it. Absent for statutes and judgments.
+   */
+  issuer?: string | null
 }
 
 /**

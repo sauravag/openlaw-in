@@ -68,6 +68,10 @@ class RetrievedChunk(BaseModel):
     #: None for every other chunk. A tribunal decision is a JUDGMENT that never
     #: binds the reader (`openlaw.retrieval.search.authority_for`).
     tribunal: str | None = None
+    #: Who issued a regulator instrument, in full ("Central Administrative
+    #: Tribunal"), for `category: regulatory` provisions; None otherwise. See
+    #: `openlaw.corpus.issuers`.
+    issuer: str | None = None
     official_source: bool = True
     #: Defaults to BINDING because every chunk retrieval can produce without
     #: knowing a jurisdiction genuinely binds: statutes are already scoped by

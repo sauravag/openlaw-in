@@ -16,6 +16,7 @@ text. `_render_answer` below mirrors `scripts/review_translations.py`'s
 `ValidatedAnswer` into displayable text, and for the identical reason.
 """
 
+import re
 import uuid
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -350,6 +351,8 @@ class SourceCard(BaseModel):
     #: The tribunal that decided it, for a tribunal decision; None otherwise.
     #: On the wire so the browser labels it without guessing from a URL.
     tribunal: str | None = None
+    #: Who issued a regulator instrument, in full; None otherwise.
+    issuer: str | None = None
     #: Whether this authority BINDS the reader's own jurisdiction or is a
     #: ruling from another State's High Court that merely persuades. On the
     #: wire for the same reason `kind` is: the browser must not have to infer
@@ -612,7 +615,23 @@ def render_claim_answer(claims: tuple[Claim, ...], language: str) -> str:
     """
     if not claims:
         return _static_text(_NO_VERIFIABLE_ANSWER, language)
-    return "\n\n".join(claim.text for claim in claims)
+    cited = {chunk_id for claim in claims for chunk_id in claim.chunk_ids}
+    return "\n\n".join(_without_ids(claim.text, cited) for claim in claims)
+
+
+def _without_ids(text: str, chunk_ids: set[str]) -> str:
+    """`text` with any of `chunk_ids` the model wrote into it removed.
+
+    Only exact cited ids are removed -- with the brackets around them and
+    the space before -- so ordinary text like "Section 13(2)" is never
+    touched. The citation is shown as a source card; a raw id in the
+    sentence ("...restore the case (REG_TRIB_CAT_..._s015).") is noise.
+    """
+    for chunk_id in chunk_ids:
+        escaped = re.escape(chunk_id)
+        text = re.sub(rf"\s*[\(\[]\s*{escaped}\s*[\)\]]", "", text)
+        text = re.sub(rf"\s*\b{escaped}\b", "", text)
+    return re.sub(r"\s+([.,;:])", r"\1", text).strip()
 
 
 def render_crisis_answer(crisis: CrisisKind, language: str) -> tuple[str, str]:
@@ -852,6 +871,7 @@ def to_response(
                 judges=source.judges,
                 official_source=source.official_source,
                 tribunal=source.tribunal,
+                issuer=source.issuer,
                 headnote=source.headnote,
                 authority=source.authority,
             )
