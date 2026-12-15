@@ -11,7 +11,16 @@ anonymous allowance rather than let a rejected token through.
 Security notes, since this module is the entire trust boundary between an
 HTTP request and a database write:
 
-- `algorithms=["HS256"]` is passed explicitly and is never derived from the
+- **Two kinds of key, never mixed.** Supabase signs session tokens with an
+  asymmetric key (ES256, or RS256) on current projects and the local CLI, and
+  with the shared HS256 secret on older ones. The token's `alg` header picks
+  WHICH verification runs, but only from a fixed list, and each kind is bound
+  to its own key: HS256 only with `OPENLAW_SUPABASE_JWT_SECRET`, ES256/RS256
+  only with a public key from the configured project's JWKS, matched by key
+  id. So an HS256 token "signed" with the public key, the classic
+  confusion attack, is checked against the secret and fails. The JWKS
+  address comes only from `OPENLAW_SUPABASE_URL`, never from the token.
+- Within each kind, `algorithms=[...]` is passed explicitly and is never derived from the
   token itself. This is what defeats the classic JWT "algorithm confusion"
   attack, where a token forged with `{"alg": "none"}` (or with an
   attacker-controlled algorithm) is presented for verification -- without a
@@ -66,6 +75,10 @@ HTTP request and a database write:
   Keep it that way in anything built on top of it.
 """
 
+from functools import lru_cache
+from typing import Any, Protocol
+from urllib.parse import urlparse
+
 import jwt
 from pydantic import BaseModel, ConfigDict, EmailStr, ValidationError
 from sqlalchemy.exc import IntegrityError
@@ -74,7 +87,17 @@ from sqlalchemy.orm import Session
 from openlaw.db.models import DeletedAccount, User
 
 _BEARER_PREFIX = "bearer "
-_ALLOWED_ALGORITHMS = ["HS256"]
+_SYMMETRIC_ALGORITHM = "HS256"
+#: Asymmetric algorithms Supabase signs session tokens with.
+_ASYMMETRIC_ALGORITHMS = frozenset({"ES256", "RS256"})
+#: Where a Supabase project publishes its public signing keys.
+_JWKS_PATH = "/auth/v1/.well-known/jwks.json"
+#: Hosts a JWKS may be fetched from over plain http: this machine only, as the
+#: web client allows (`web/lib/auth/gotrue.ts`). Exact names, so a look-alike
+#: public host is refused.
+_LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "host.docker.internal"})
+_JWKS_TIMEOUT_SECONDS = 5
+_JWKS_CACHE_SECONDS = 600
 _REQUIRED_CLAIMS = ["exp", "sub", "aud", "role"]
 _REQUIRED_AUDIENCE = "authenticated"
 _REQUIRED_ROLE = "authenticated"
@@ -128,23 +151,18 @@ def _normalize_email(email: str) -> str:
     return email.strip().lower()
 
 
-def _decode_claims(token: str, secret: str) -> dict:
-    """Verify `token`'s signature, algorithm, audience and required claims.
+class SigningKeys(Protocol):
+    """The slice of `jwt.PyJWKClient` used here: a public key for a token's `kid`."""
 
-    Raises AuthError on any failure. Does not yet look at `sub`/`email`/
-    `role` individually -- that is `decode_token`'s job, since only the
-    caller knows what an empty-but-present claim should mean.
-    """
-    if not secret:
-        raise AuthError("no signing secret configured")
-    if len(secret) < _MIN_SECRET_LENGTH:
-        raise AuthError(f"signing secret shorter than {_MIN_SECRET_LENGTH} bytes")
+    def get_signing_key_from_jwt(self, token: str) -> Any: ...
 
+
+def _verify(token: str, key: Any, algorithm: str) -> dict:
     try:
         return jwt.decode(
             token,
-            secret,
-            algorithms=_ALLOWED_ALGORITHMS,
+            key,
+            algorithms=[algorithm],
             audience=_REQUIRED_AUDIENCE,
             options={"require": _REQUIRED_CLAIMS},
         )
@@ -152,7 +170,74 @@ def _decode_claims(token: str, secret: str) -> dict:
         raise AuthError(f"token verification failed: {error}") from error
 
 
-def decode_token(token: str, secret: str) -> AuthenticatedUser:
+def _decode_claims(token: str, secret: str, signing_keys: SigningKeys | None) -> dict:
+    """Verify `token`'s signature, algorithm, audience and required claims.
+
+    Raises AuthError on any failure. Does not yet look at `sub`/`email`/
+    `role` individually -- that is `decode_token`'s job, since only the
+    caller knows what an empty-but-present claim should mean.
+    """
+    try:
+        algorithm = jwt.get_unverified_header(token).get("alg")
+    except jwt.PyJWTError as error:
+        raise AuthError(f"malformed token: {error}") from error
+
+    if algorithm == _SYMMETRIC_ALGORITHM:
+        if not secret:
+            raise AuthError("no signing secret configured")
+        if len(secret) < _MIN_SECRET_LENGTH:
+            raise AuthError(f"signing secret shorter than {_MIN_SECRET_LENGTH} bytes")
+        return _verify(token, secret, _SYMMETRIC_ALGORITHM)
+
+    if algorithm in _ASYMMETRIC_ALGORITHMS:
+        if signing_keys is None:
+            raise AuthError("asymmetric token but no JWKS configured")
+        try:
+            key = signing_keys.get_signing_key_from_jwt(token).key
+        except (jwt.PyJWTError, OSError, ValueError) as error:
+            # Unknown key id, unreachable JWKS, malformed key set: fail closed.
+            raise AuthError(f"no verifying key: {type(error).__name__}") from error
+        return _verify(token, key, algorithm)
+
+    raise AuthError("unsupported token algorithm")
+
+
+def jwks_url(supabase_url: str | None) -> str | None:
+    """The configured project's JWKS address, or None if it cannot be trusted.
+
+    https, or plain http to this machine only (a local Supabase).
+    """
+    base = (supabase_url or "").strip().rstrip("/")
+    if not base:
+        return None
+    parsed = urlparse(base)
+    if parsed.scheme == "https" or (parsed.scheme == "http" and parsed.hostname in _LOCAL_HOSTS):
+        return base + _JWKS_PATH
+    return None
+
+
+@lru_cache(maxsize=4)
+def _jwks_client(url: str) -> jwt.PyJWKClient:
+    """One cached key client per JWKS address: keys are fetched once and kept,
+    an unknown key id refetches at most once per cooldown, never per request."""
+    return jwt.PyJWKClient(
+        url, cache_keys=True, lifespan=_JWKS_CACHE_SECONDS, timeout=_JWKS_TIMEOUT_SECONDS
+    )
+
+
+def verify_token(token: str, settings: Any) -> AuthenticatedUser:
+    """Verify a request's token against the configured Supabase project.
+
+    The one entry point the routes use: it supplies both kinds of key from
+    configuration, so no route can pass the wrong one.
+    """
+    url = jwks_url(settings.supabase_url)
+    return decode_token(token, settings.supabase_jwt_secret or "", _jwks_client(url) if url else None)
+
+
+def decode_token(
+    token: str, secret: str, signing_keys: SigningKeys | None = None
+) -> AuthenticatedUser:
     """Verify `token` and return the identity it carries.
 
     Raises AuthError on any failure: a missing, empty or too-short secret; a
@@ -164,7 +249,7 @@ def decode_token(token: str, secret: str) -> AuthenticatedUser:
     service relies on; or an email claim that is not a syntactically valid
     email address.
     """
-    payload = _decode_claims(token, secret)
+    payload = _decode_claims(token, secret, signing_keys)
 
     subject = payload.get("sub")
     email = payload.get("email")

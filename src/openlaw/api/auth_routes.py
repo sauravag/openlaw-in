@@ -25,7 +25,7 @@ from openlaw.accounts.delete import delete_account
 from openlaw.accounts.identity import remove_supabase_identity
 from openlaw.accounts.migrate import migrate_anonymous_material
 from openlaw.accounts.notes import deletion_notes
-from openlaw.api.auth import AuthError, decode_token, extract_bearer, upsert_user
+from openlaw.api.auth import AuthError, verify_token, extract_bearer, upsert_user
 from openlaw.api.refusal import raise_refusal
 
 logger = logging.getLogger(__name__)
@@ -87,7 +87,7 @@ def _verified_user_id(
     try:
         if token is None:
             raise AuthError("no bearer token")
-        identity = decode_token(token, settings.supabase_jwt_secret)
+        identity = verify_token(token, settings)
     except AuthError as error:
         logger.warning("account request refused: %s", error.detail)
         raise_refusal(sign_in_refusal, headers=_BEARER_CHALLENGE)
