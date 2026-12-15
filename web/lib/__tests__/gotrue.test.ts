@@ -136,6 +136,24 @@ describe("requestOtp", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  it("allows plain http to the Docker host, for a local Supabase under Compose", async () => {
+    // Inside the web container `localhost` is the container itself; Docker
+    // Desktop names the machine running Supabase `host.docker.internal`,
+    // which no public DNS resolves.
+    fetchMock.mockResolvedValue(reply(200, {}));
+    await requestOtp({ ...CONFIG, supabaseUrl: "http://host.docker.internal:55321" }, OTP);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["http://host.docker.internal.evil.example", "http://evil-host.docker.internal.example"])(
+    "still refuses plain http to a look-alike host %j",
+    async (supabaseUrl) => {
+      const outcome = await requestOtp({ ...CONFIG, supabaseUrl }, OTP);
+      expect(outcome).toEqual({ kind: "failed", detail: "gotrue_url_invalid" });
+      expect(fetchMock).not.toHaveBeenCalled();
+    },
+  );
+
   it("refuses an unsupported method", async () => {
     const outcome = await requestOtp(CONFIG, { ...OTP, method: "phone" as "email" });
     expect(outcome).toEqual({ kind: "failed", detail: "unsupported_method" });

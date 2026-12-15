@@ -98,7 +98,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
 from openlaw.answers.generate import persist_answer_events
-from openlaw.api.auth import AuthError, decode_token, extract_bearer, upsert_user
+from openlaw.api.auth import AuthError, verify_token, extract_bearer, upsert_user
 from openlaw.accounts.provider_keys import StoredKey, load_provider_key
 from openlaw.answers.byok import ProviderKeyError, build_user_llm
 from openlaw.api.refusal import crisis_extras, refusal_detail
@@ -475,7 +475,7 @@ def _authenticated_decision(
 
     try:
         with session_factory() as session:
-            identity = decode_token(token, settings.supabase_jwt_secret)
+            identity = verify_token(token, settings)
             user = upsert_user(session, identity)
             decision = consume_quota(
                 session,
@@ -693,7 +693,7 @@ def caller_owner(
     if token and _bearer_honoured(settings):
         try:
             with session_factory() as session:
-                identity = decode_token(token, settings.supabase_jwt_secret)
+                identity = verify_token(token, settings)
                 return Owner(user_id=upsert_user(session, identity).id, anon_token=None)
         except AuthError as error:
             logger.warning(

@@ -29,7 +29,7 @@ from fastapi import APIRouter, Header, Query, Request
 from pydantic import BaseModel
 from sqlalchemy import func, select
 
-from openlaw.api.auth import AuthError, decode_token, extract_bearer
+from openlaw.api.auth import AuthError, verify_token, extract_bearer
 from openlaw.api.refusal import raise_refusal
 from openlaw.db.models import Conversation, Document, Message
 
@@ -78,7 +78,7 @@ def _signed_in_user_id(request: Request, authorization: str | None, language: st
     try:
         if token is None:
             raise AuthError("no bearer token")
-        return decode_token(token, settings.supabase_jwt_secret).user_id
+        return verify_token(token, settings).user_id
     except AuthError as error:
         logger.warning("conversation list refused: %s", error.detail)
         raise_refusal(

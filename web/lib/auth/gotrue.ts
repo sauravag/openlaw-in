@@ -80,10 +80,16 @@ function isRecord(value: unknown): value is Json {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+const LOCAL_HOSTNAMES = new Set(["localhost", "127.0.0.1", "host.docker.internal"]);
+
 function endpoint(config: GotrueConfig, path: string): string | null {
   try {
     const base = new URL(config.supabaseUrl);
-    const isLocal = base.hostname === "localhost" || base.hostname === "127.0.0.1";
+    // Plain http is allowed only to this machine. `host.docker.internal` is
+    // Docker Desktop's name for the host, seen from inside a container: a
+    // local Supabase under Compose is reached there, never over a network.
+    // Exact match only, so a look-alike public name is still refused.
+    const isLocal = LOCAL_HOSTNAMES.has(base.hostname);
     if (base.protocol !== "https:" && !(isLocal && base.protocol === "http:")) {
       return null;
     }
