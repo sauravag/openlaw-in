@@ -19,3 +19,7 @@ __pycache__/
 node_modules/
 web/node_modules/
 web/.next/
+
+# Git worktrees: each is a full copy of the repo and must never enter an
+# image build context.
+.worktrees/

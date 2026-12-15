@@ -11,3 +11,6 @@ data/*
 .pytest_cache/
 .mode-markers/
 output/
+
+# Git worktrees for parallel branches (git worktree add .worktrees/<name>).
+.worktrees/
