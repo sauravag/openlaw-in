@@ -98,6 +98,10 @@ _JWKS_PATH = "/auth/v1/.well-known/jwks.json"
 _LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "host.docker.internal"})
 _JWKS_TIMEOUT_SECONDS = 5
 _JWKS_CACHE_SECONDS = 600
+#: After a refresh, an unknown key id is rejected at once rather than
+#: refetched until this has passed -- so tokens with random key ids cannot
+#: turn into one outbound request each (measured: 50 such tokens, 1 fetch).
+_JWKS_REFRESH_COOLDOWN_SECONDS = 30
 _REQUIRED_CLAIMS = ["exp", "sub", "aud", "role"]
 _REQUIRED_AUDIENCE = "authenticated"
 _REQUIRED_ROLE = "authenticated"
@@ -218,10 +222,20 @@ def jwks_url(supabase_url: str | None) -> str | None:
 
 @lru_cache(maxsize=4)
 def _jwks_client(url: str) -> jwt.PyJWKClient:
-    """One cached key client per JWKS address: keys are fetched once and kept,
-    an unknown key id refetches at most once per cooldown, never per request."""
+    """One cached key client per JWKS address.
+
+    Keys are fetched once and kept for `_JWKS_CACHE_SECONDS`. An unknown key
+    id triggers at most one refresh per `_JWKS_REFRESH_COOLDOWN_SECONDS`; in
+    between it is rejected without a request. Set explicitly rather than left
+    to PyJWT's default, and pinned by test, so a library upgrade cannot
+    quietly reopen outbound-request amplification.
+    """
     return jwt.PyJWKClient(
-        url, cache_keys=True, lifespan=_JWKS_CACHE_SECONDS, timeout=_JWKS_TIMEOUT_SECONDS
+        url,
+        cache_keys=True,
+        lifespan=_JWKS_CACHE_SECONDS,
+        timeout=_JWKS_TIMEOUT_SECONDS,
+        cooldown_duration=_JWKS_REFRESH_COOLDOWN_SECONDS,
     )
 
 

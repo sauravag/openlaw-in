@@ -130,3 +130,38 @@ class TestJwksUrl:
     @pytest.mark.parametrize("url", ["http://abcd.supabase.co", "http://host.docker.internal.evil.example", "ftp://x", "", None])
     def test_anything_else_gives_no_jwks(self, url: str | None) -> None:
         assert jwks_url(url) is None
+
+
+class TestNoOutboundAmplification:
+    """Tokens carrying random key ids must not become one JWKS request each.
+
+    Raised by automated security review; measured live at 50 tokens -> 1
+    fetch. Pinned here so a PyJWT upgrade cannot change it silently."""
+
+    def test_unknown_key_ids_trigger_at_most_one_refresh_per_cooldown(self, monkeypatch) -> None:
+        import uuid
+
+        from openlaw.api import auth
+
+        auth._jwks_client.cache_clear()
+        client = auth._jwks_client("https://example.supabase.co/auth/v1/.well-known/jwks.json")
+        jwk = {**json.loads(jwt.algorithms.ECAlgorithm.to_jwk(EC_KEY.public_key())), "kid": "kid-1", "alg": "ES256", "use": "sig"}
+        fetches: list[int] = []
+
+        def fetch_data() -> dict[str, Any]:
+            fetches.append(1)
+            return {"keys": [jwk]}
+
+        monkeypatch.setattr(client, "fetch_data", fetch_data)
+
+        for _ in range(50):
+            token = jwt.encode(_claims(), EC_KEY, algorithm="ES256", headers={"kid": str(uuid.uuid4())})
+            with pytest.raises(AuthError):
+                decode_token(token, SECRET, client)
+
+        assert len(fetches) <= 2, f"{len(fetches)} JWKS fetches for 50 unknown key ids"
+        # The real key still verifies from the cached set, without another fetch.
+        before = len(fetches)
+        assert decode_token(_es256(), SECRET, client).user_id == "user-1"
+        assert len(fetches) == before
+        auth._jwks_client.cache_clear()
