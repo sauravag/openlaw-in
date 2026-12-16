@@ -12,6 +12,8 @@ export interface SidebarStrings {
   newChatButton: string
   showTitlesLabel: string
   documentsOnlyTitle: string
+  /** A conversation with no question and no documents yet. */
+  emptyConversationTitle: string
   showMoreConversations: string
   conversationsMenuButton: string
   closeConversationsPanel: string
@@ -26,6 +28,7 @@ const EN: SidebarStrings = {
   newChatButton: 'New chat',
   showTitlesLabel: 'Show titles',
   documentsOnlyTitle: 'Documents only',
+  emptyConversationTitle: 'New chat',
   showMoreConversations: 'Show more',
   conversationsMenuButton: 'Chats',
   closeConversationsPanel: 'Close',
@@ -40,6 +43,7 @@ const HI: SidebarStrings = {
   newChatButton: 'नई बातचीत',
   showTitlesLabel: 'शीर्षक दिखाएं',
   documentsOnlyTitle: 'केवल दस्तावेज़',
+  emptyConversationTitle: 'नई बातचीत',
   showMoreConversations: 'और दिखाएं',
   conversationsMenuButton: 'बातचीत',
   closeConversationsPanel: 'बंद करें',

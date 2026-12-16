@@ -37,7 +37,7 @@ function EntryText({ item, language, showTitles, now }: EntryProps) {
     <>
       {showTitles && (
         <span className="truncate text-sm font-semibold text-ink">
-          {item.title || strings.documentsOnlyTitle}
+          {item.title || (item.document_count > 0 ? strings.documentsOnlyTitle : strings.emptyConversationTitle)}
         </span>
       )}
       <span className="truncate text-xs text-muted">

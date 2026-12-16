@@ -45,7 +45,8 @@ export interface ChatState {
   showConversation: (id: string, turns: ThreadTurn[], documents: AttachedDocument[]) => void
   openConversation: (id: string) => Promise<void>
   startNewConversation: () => void
-  deleteCurrentConversation: () => Promise<void>
+  /** True once the server has deleted it; false when nothing was deleted. */
+  deleteCurrentConversation: () => Promise<boolean>
   markSessionEnded: () => void
 }
 
@@ -215,15 +216,19 @@ function useConversationActions(state: TurnState, { language, pointer, attachmen
    * after the server confirms: a thread that vanished while its files were
    * still stored would be the worst possible lie to tell here.
    */
-  async function deleteCurrentConversation(): Promise<void> {
-    if (pointer.conversationId === null) return
+  async function deleteCurrentConversation(): Promise<boolean> {
+    if (pointer.conversationId === null) return false
     abandonOpen(state)
     const outcome = await deleteConversation({ conversationId: pointer.conversationId, language })
-    if (outcome.kind === 'refused') return state.fail(outcome.data.detail)
+    if (outcome.kind === 'refused') {
+      state.fail(outcome.data.detail)
+      return false
+    }
     state.setTurns([])
     pointer.setConversationId(null)
     forgetStoredConversationId()
     attachments.clear()
+    return true
   }
 
   return { showConversation, openConversation, startNewConversation, deleteCurrentConversation }

@@ -45,9 +45,16 @@ describe('ConversationSidebar', () => {
     expect(screen.queryByText('Documents only')).toBeNull()
   })
 
-  it('shows the title when titles are on, and Documents only for a null title', () => {
+  it('shows the title when titles are on, and New chat for an empty conversation', () => {
     renderSidebar({ showTitles: true })
     expect(screen.getByText('Rent deposit')).toBeTruthy()
+    expect(screen.getByText('New chat', { selector: 'span' })).toBeTruthy()
+    expect(screen.queryByText('Documents only')).toBeNull()
+  })
+
+  it('shows Documents only for a conversation with documents but no question', () => {
+    const docsOnly = { ...ITEMS[1], id: 'c', document_count: 1 }
+    renderSidebar({ showTitles: true, conversations: [docsOnly] })
     expect(screen.getByText('Documents only')).toBeTruthy()
   })
 
