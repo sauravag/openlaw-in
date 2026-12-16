@@ -141,12 +141,14 @@ interface HomeState {
    * shown until the new page arrives. */
   sidebarRefreshKey: string;
   refreshSidebar: () => void;
+  /** Delete the open conversation and, once deleted, drop it from the list. */
+  deleteAndRefresh: () => Promise<void>;
 }
 
 /**
  * The sidebar's refresh key: a counter bumped when a conversation starts
  * (its first answer or first upload), after each answered question, a
- * retried migration and New chat. Opening an existing conversation does not
+ * retried migration, New chat and a deleted conversation. Opening an existing conversation does not
  * bump it: that conversation is already listed, and reloading would drop the
  * pages loaded with "Show more".
  */
@@ -190,6 +192,10 @@ function useHomeState(): HomeState {
     if (result === "sent") refreshSidebar();
     return result;
   }
+  // A deleted conversation leaves the list; a refused delete changes nothing.
+  async function deleteAndRefresh(): Promise<void> {
+    if (await chat.deleteCurrentConversation()) refreshSidebar();
+  }
   const composer = useComposer(askAndRefresh, latestTurn(chat.turns)?.id ?? null);
   const { help, conversations: conversationsPanel } = usePhonePanels(hasSidebar);
   useRestoreFromQueryString(composer.setQuestion, setLanguage);
@@ -202,7 +208,7 @@ function useHomeState(): HomeState {
   return {
     language, setLanguage, session, isMisconfigured, redirectNotice, pointer, attachments,
     retention, chat, composer, help, conversationsPanel, hasSidebar, sidebarRefreshKey,
-    refreshSidebar,
+    refreshSidebar, deleteAndRefresh,
   };
 }
 
@@ -226,7 +232,7 @@ function HomeMessages({ page }: { page: HomeState }) {
       errorMessage={chat.errorMessage}
       uploadRefusal={page.attachments.refusal}
       canDeleteConversation={page.pointer.conversationId !== null}
-      onDeleteConversation={() => void chat.deleteCurrentConversation()}
+      onDeleteConversation={() => void page.deleteAndRefresh()}
       onShowExamples={page.help.open}
     />
   );

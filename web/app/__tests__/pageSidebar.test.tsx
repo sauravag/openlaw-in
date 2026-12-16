@@ -2,7 +2,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import HomePage from "@/components/HomeApp";
-import { askQuestion, readConversation, uploadDocument } from "@/lib/api";
+import { askQuestion, deleteConversation, readConversation, uploadDocument } from "@/lib/api";
 import { fetchSidebarPage } from "@/lib/sidebarConversations";
 import { SIDE_PANE_ID } from "@/components/SidePane";
 import { CONVERSATION_STORAGE_KEY } from "@/lib/thread";
@@ -38,6 +38,7 @@ const mockedAsk = vi.mocked(askQuestion);
 const mockedRead = vi.mocked(readConversation);
 const mockedPage = vi.mocked(fetchSidebarPage);
 const mockedUpload = vi.mocked(uploadDocument);
+const mockedDelete = vi.mocked(deleteConversation);
 const strings = getStrings("en");
 const sidebarStrings = getSidebarStrings("en");
 
@@ -326,6 +327,39 @@ describe("when the sidebar list reloads (Mode B)", () => {
     await flush();
 
     expect(mockedPage.mock.calls.length).toBe(before + 1);
+  });
+
+  it("deleting the open conversation reloads the list", async () => {
+    stubSession(true);
+    mockedRead.mockResolvedValue(restoredView);
+    mockedDelete.mockResolvedValue({ kind: "deleted" });
+    render(<HomePage />);
+    await userEvent.click(await findEntry());
+    await screen.findByText("Earlier answer.");
+    await flush();
+    const before = mockedPage.mock.calls.length;
+
+    await userEvent.click(screen.getByRole("button", { name: strings.deleteConversationLabel }));
+    await flush();
+
+    expect(mockedDelete).toHaveBeenCalled();
+    expect(mockedPage.mock.calls.length).toBe(before + 1);
+  });
+
+  it("a refused delete does not reload the list", async () => {
+    stubSession(true);
+    mockedRead.mockResolvedValue(restoredView);
+    mockedDelete.mockResolvedValue({ kind: "refused", status: 500, data: { detail: "Could not delete.", escalation_footer: "", crisis_response: null, helplines: [] } });
+    render(<HomePage />);
+    await userEvent.click(await findEntry());
+    await screen.findByText("Earlier answer.");
+    await flush();
+    const before = mockedPage.mock.calls.length;
+
+    await userEvent.click(screen.getByRole("button", { name: strings.deleteConversationLabel }));
+    await flush();
+
+    expect(mockedPage.mock.calls.length).toBe(before);
   });
 
   it("changing the language sends no list request", async () => {
