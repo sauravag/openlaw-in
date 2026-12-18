@@ -1279,3 +1279,147 @@ def test_a_classifier_outage_across_four_turns_records_one_event_per_turn(
         .splitlines()
     )
     assert len(lines) == 4
+
+
+# --- Two-part answers plan, Task 5: practical guidance on every answer -----
+
+from openlaw.answers.guidance import FALLBACK_GUIDANCE  # noqa: E402
+
+GUIDANCE = json.dumps(
+    {
+        "summary": "Your landlord should return the deposit.",
+        "steps": [{"text": "Ask for the refund in writing.", "claim_refs": [1]}],
+        "contacts": ["legal_aid"],
+        "ask_a_lawyer": ["Can I claim interest?"],
+    }
+)
+GUIDANCE_TRANSLATED = json.dumps(
+    {
+        "summary": "मकान मालिक को जमा राशि लौटानी चाहिए।",
+        "claims": [
+            {"id": 0, "text": "लिखित में वापसी माँगें।"},
+            {"id": 1, "text": "क्या मैं ब्याज माँग सकता हूँ?"},
+        ],
+    },
+    ensure_ascii=False,
+)
+
+
+def test_an_answered_english_turn_carries_guidance() -> None:
+    adapter = StubAdapter(
+        [_SAFE_CLASSIFIER_RESPONSE, "my landlord kept my deposit", _generation(), GUIDANCE]
+    )
+
+    result = answer_in_language(
+        "my landlord kept my deposit", _Retriever(), adapter, ModelRegistry(), _glossary(),
+        with_guidance=True,
+    )
+
+    assert result.guidance is not None
+    assert result.guidance.summary == "Your landlord should return the deposit."
+    assert result.guidance.steps[0].claim_refs == (1,)
+    assert result.english_guidance == result.guidance
+
+
+def test_guidance_is_generated_after_the_answer() -> None:
+    adapter = StubAdapter(
+        [_SAFE_CLASSIFIER_RESPONSE, "my landlord kept my deposit", _generation(), GUIDANCE]
+    )
+
+    answer_in_language(
+        "my landlord kept my deposit", _Retriever(), adapter, ModelRegistry(), _glossary(),
+        with_guidance=True,
+    )
+
+    assert "practically do" in adapter.calls[-1]["system"]
+
+
+def test_an_unanswerable_turn_gets_the_fallback_without_a_call() -> None:
+    adapter = StubAdapter(
+        [_SAFE_CLASSIFIER_RESPONSE, "my landlord kept my deposit", _insufficient_generation()]
+    )
+
+    result = answer_in_language(
+        "my landlord kept my deposit", _Retriever(), adapter, ModelRegistry(), _glossary(),
+        with_guidance=True,
+    )
+
+    assert result.guidance == FALLBACK_GUIDANCE
+    assert len(adapter.calls) == 3
+
+
+def test_a_failed_guidance_call_leaves_the_answer_untouched() -> None:
+    adapter = StubAdapter(
+        [_SAFE_CLASSIFIER_RESPONSE, "my landlord kept my deposit", _generation(), "not json"]
+    )
+
+    result = answer_in_language(
+        "my landlord kept my deposit", _Retriever(), adapter, ModelRegistry(), _glossary(),
+        with_guidance=True,
+    )
+
+    assert result.guidance is None
+    assert result.answer.claims[0].text == "A refund is required."
+
+
+def test_a_crisis_turn_with_no_legal_answer_has_no_guidance() -> None:
+    adapter = StubAdapter(["my husband beats me"])
+
+    result = answer_in_language(
+        "my husband beats me", _Retriever(), adapter, ModelRegistry(), _glossary(),
+        with_guidance=True,
+    )
+
+    assert result.crisis is CrisisKind.DOMESTIC_VIOLENCE
+    assert result.guidance is None
+
+
+def test_an_answered_crisis_turn_keeps_the_crisis_and_carries_guidance() -> None:
+    adapter = StubAdapter(["my husband beats me", _generation(), GUIDANCE])
+
+    result = answer_in_language(
+        "my husband beats me", _Retriever(), adapter, ModelRegistry(), _glossary(),
+        with_guidance=True,
+    )
+
+    assert result.crisis is CrisisKind.DOMESTIC_VIOLENCE
+    assert result.guidance is not None
+
+
+def test_a_hindi_turn_gets_hindi_guidance_with_refs_and_contacts_kept() -> None:
+    adapter = StubAdapter(
+        [_SAFE_CLASSIFIER_RESPONSE, "english query", _generation(), TRANSLATED, GUIDANCE, GUIDANCE_TRANSLATED]
+    )
+
+    result = answer_in_language("हिंदी प्रश्न", _Retriever(), adapter, ModelRegistry(), _glossary(), with_guidance=True)
+
+    assert result.guidance.summary == "मकान मालिक को जमा राशि लौटानी चाहिए।"
+    assert result.guidance.steps[0].text == "लिखित में वापसी माँगें।"
+    assert result.guidance.steps[0].claim_refs == (1,)
+    assert result.guidance.ask_a_lawyer == ("क्या मैं ब्याज माँग सकता हूँ?",)
+    assert result.guidance.contacts == ("legal_aid",)
+    assert result.english_guidance.summary == "Your landlord should return the deposit."
+
+
+def test_a_broken_guidance_translation_drops_guidance_but_keeps_the_answer() -> None:
+    adapter = StubAdapter(
+        [_SAFE_CLASSIFIER_RESPONSE, "english query", _generation(), TRANSLATED, GUIDANCE, "garbage"]
+    )
+
+    result = answer_in_language("हिंदी प्रश्न", _Retriever(), adapter, ModelRegistry(), _glossary(), with_guidance=True)
+
+    assert result.guidance is None
+    assert result.answer.claims[0].text == "वापसी आवश्यक है।"
+
+
+def test_guidance_is_off_unless_asked_for() -> None:
+    adapter = StubAdapter(
+        [_SAFE_CLASSIFIER_RESPONSE, "my landlord kept my deposit", _generation()]
+    )
+
+    result = answer_in_language(
+        "my landlord kept my deposit", _Retriever(), adapter, ModelRegistry(), _glossary()
+    )
+
+    assert result.guidance is None
+    assert len(adapter.calls) == 3
