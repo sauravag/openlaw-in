@@ -9,7 +9,7 @@ issue ("time limit for trial and disposal of divorce petition"), the same
 search ranks it 1st, without the rewriter needing to know the answer.
 
 `rewrite_query` asks the CLASSIFIER-role model (cheap by design, see
-`openlaw.answers.models.ModelRole`) for 1-3 such queries, under a strict JSON
+`openlaw.answers.models.ModelRole`) for 1-4 such queries, under a strict JSON
 schema. The original question is always searched as well; these only ADD
 searches (`openlaw.retrieval.search.search_many` fuses them).
 
@@ -36,7 +36,7 @@ from openlaw.answers.models import LLMAdapter, ModelRegistry, ModelRole
 
 logger = logging.getLogger(__name__)
 
-MAX_REWRITE_QUERIES = 3
+MAX_REWRITE_QUERIES = 4
 #: A search query, not prose: anything longer is the model answering instead
 #: of rewriting, and is rejected as invalid.
 MAX_REWRITE_QUERY_CHARS = 200
@@ -46,7 +46,7 @@ MAX_REWRITE_TOKENS = 256
 #: shared adapter's own timeouts are far longer (OpenRouter 120 s; the
 #: Anthropic SDK default 600 s with retries); past this bound the turn goes
 #: ahead on the original question alone.
-REWRITE_TIMEOUT_SECONDS = 5.0
+REWRITE_TIMEOUT_SECONDS = 8.0
 #: Calls run on this pool so the wait can be bounded. A call that times out
 #: is abandoned, not joined: it finishes (or fails) in the background and its
 #: result is discarded. The pool is small and bounded, so a provider outage
@@ -61,12 +61,14 @@ REWRITE_SYSTEM_PROMPT = """\
 You turn a person's question to an Indian legal-aid service into short \
 search queries for a database of Indian statutes and court judgments.
 
-Write 1 to 3 queries in English, each naming one legal issue the question \
+Write 1 to 4 queries in English, each naming one legal issue the question \
 raises, in the words a statute or judgment would use (for example: "speedy \
 disposal of divorce petition", "limit on adjournments in civil suits", \
 "High Court direction for time-bound disposal of a family court case"). \
 Cover the remedy or procedure the person is trying to reach, not only the \
-background facts.
+background facts. Where you can, name the Act, section or landmark case a \
+lawyer would look up (for example: "Bharatiya Nagarik Suraksha Sanhita \
+section 179 attendance of witnesses"); this is search text only.
 
 When an earlier question from the same conversation is given, use it only \
 to understand what the current question refers to; write queries for the \
@@ -118,7 +120,7 @@ def _parse_rewrites(payload: str) -> tuple[str, ...]:
         raise ValueError("rewrite response is not an object with only 'queries'")
     queries = data["queries"]
     if not isinstance(queries, list) or not 1 <= len(queries) <= MAX_REWRITE_QUERIES:
-        raise ValueError("rewrite 'queries' is not a list of 1-3 items")
+        raise ValueError("rewrite 'queries' is not a list of 1-4 items")
     return tuple(_valid_query(item) for item in queries)
 
 
@@ -153,7 +155,7 @@ def rewrite_query(
     previous_question: str | None = None,
     timeout_seconds: float = REWRITE_TIMEOUT_SECONDS,
 ) -> tuple[str, ...]:
-    """Return up to three legal-issue search queries for `english_query`, or
+    """Return up to four legal-issue search queries for `english_query`, or
     `()` on any failure. Never raises -- see the module docstring.
 
     `previous_question` (the person's question from the turn before, if
