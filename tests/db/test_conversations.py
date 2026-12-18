@@ -21,6 +21,7 @@ from openlaw.db.conversations import (
     append_turn,
     create_conversation,
     delete_conversation,
+    load_guidance,
     load_history,
 )
 from openlaw.db.models import Base, Conversation, Document, Message, User
@@ -350,3 +351,55 @@ def test_delete_conversation_returns_false_for_a_nonexistent_id() -> None:
     session = _session()
     user = _user(session)
     assert delete_conversation(session, "does-not-exist", Owner(user.id, None)) is False
+
+
+
+# --- Two-part answers plan, Task 6: guidance is stored beside the answer ----
+
+from openlaw.answers.guidance import Guidance, GuidanceStep  # noqa: E402
+
+GUIDANCE = Guidance(
+    summary="Ask for the refund in writing.",
+    steps=(GuidanceStep(text="Write to your landlord.", claim_refs=(1,)),),
+    contacts=("legal_aid",),
+    ask_a_lawyer=("Can I claim interest?",),
+)
+CLAIM = Claim(text="A refund is required.", chunk_ids=("a",))
+
+
+def _owned_conversation(session: Session) -> tuple[str, Owner]:
+    user = _user(session)
+    owner = Owner(user_id=user.id, anon_token=None)
+    return create_conversation(session, owner, _settings()).id, owner
+
+
+def test_append_turn_stores_the_guidance_and_load_guidance_returns_it() -> None:
+    session = _session()
+    conversation_id, owner = _owned_conversation(session)
+    localised = _localised(_answer(claims=(CLAIM,))).model_copy(update={"guidance": GUIDANCE})
+
+    append_turn(session, conversation_id, owner, "my deposit?", localised)
+
+    assert load_guidance(session, conversation_id, owner) == (GUIDANCE,)
+
+
+def test_a_turn_without_guidance_loads_as_none_aligned_with_history() -> None:
+    session = _session()
+    conversation_id, owner = _owned_conversation(session)
+    append_turn(session, conversation_id, owner, "first", _localised(_answer(claims=(CLAIM,))))
+    second = _localised(_answer(claims=(CLAIM,)), turn_index=1).model_copy(update={"guidance": GUIDANCE})
+    append_turn(session, conversation_id, owner, "second", second)
+
+    guidance = load_guidance(session, conversation_id, owner)
+
+    assert guidance == (None, GUIDANCE)
+    assert len(guidance) == len(load_history(session, conversation_id, owner))
+
+
+def test_load_guidance_refuses_another_owner() -> None:
+    session = _session()
+    conversation_id, _ = _owned_conversation(session)
+    stranger = Owner(user_id=_user(session, "other@example.com").id, anon_token=None)
+
+    with pytest.raises(AccessDenied):
+        load_guidance(session, conversation_id, stranger)

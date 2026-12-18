@@ -302,6 +302,9 @@ class Message(Base):
     turn_index: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     claims: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
     document_claims: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    #: "What you can do" (`openlaw.answers.guidance.Guidance`) as JSON, assistant
+    #: rows only; NULL for turns stored before guidance existed or without it.
+    guidance: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     language: Mapped[str] = mapped_column(String(8), nullable=False, default="en")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 

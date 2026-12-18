@@ -615,3 +615,35 @@ def test_a_citation_for_a_deleted_document_is_omitted_not_invented(
 
     assert turn["document_citations"] == []
     assert turn["document_answer"] is not None
+
+
+# --- Two-part answers plan, Task 6: guidance survives a reload --------------
+
+from openlaw.answers.guidance import Guidance, GuidanceStep  # noqa: E402
+
+
+def test_guidance_is_sent_live_and_reloads_with_its_turn(tmp_path: Path) -> None:
+    guidance = Guidance(
+        summary="Ask for the refund in writing.",
+        steps=(GuidanceStep(text="Write to your landlord.", claim_refs=(1,)),),
+        contacts=("legal_aid",),
+        ask_a_lawyer=("Can I claim interest?",),
+    )
+    answered = localised(validated_answer()).model_copy(update={"guidance": guidance})
+    client = build_client(tmp_path, answer_fn=RecordingAnswerFn(result=answered))
+
+    body = _ask(client, "my landlord kept my deposit")
+    turn = client.get(f"/conversations/{body['conversation_id']}").json()["turns"][0]
+
+    assert body["guidance"]["summary"] == "Ask for the refund in writing."
+    assert body["guidance"]["contacts"][0]["phone"] == "15100"
+    assert turn["guidance"] == body["guidance"]
+
+
+def test_a_turn_stored_without_guidance_reloads_with_null(tmp_path: Path) -> None:
+    client = build_client(tmp_path)
+
+    body = _ask(client, "my landlord kept my deposit")
+    turn = client.get(f"/conversations/{body['conversation_id']}").json()["turns"][0]
+
+    assert turn["guidance"] is None

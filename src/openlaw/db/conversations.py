@@ -62,6 +62,7 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
+from openlaw.answers.guidance import Guidance
 from openlaw.answers.history import HistoryTurn
 from openlaw.answers.schema import Claim, DocumentClaim
 from openlaw.config import Settings
@@ -216,6 +217,21 @@ def create_conversation(
     return conversation
 
 
+def _complete_pairs(messages: list[Message]) -> list[tuple[Message, Message]]:
+    """(user, assistant) message pairs by `turn_index`, oldest first, skipping
+    any turn missing a half. Shared by `load_history` and `load_guidance` so
+    the two always line up turn for turn."""
+    by_turn: dict[int, dict[str, Message]] = {}
+    for message in messages:
+        by_turn.setdefault(message.turn_index, {})[message.role] = message
+    pairs = []
+    for index in sorted(by_turn):
+        pair = by_turn[index]
+        if "user" in pair and "assistant" in pair:
+            pairs.append((pair["user"], pair["assistant"]))
+    return pairs
+
+
 def _turns_from_messages(messages: list[Message]) -> tuple[HistoryTurn, ...]:
     """Group `messages` into `HistoryTurn`s by `turn_index`.
 
@@ -225,17 +241,8 @@ def _turns_from_messages(messages: list[Message]) -> tuple[HistoryTurn, ...]:
     never be unable to see an otherwise-complete conversation because one
     turn was interrupted mid-write.
     """
-    by_turn: dict[int, dict[str, Message]] = {}
-    for message in messages:
-        by_turn.setdefault(message.turn_index, {})[message.role] = message
-
     turns: list[HistoryTurn] = []
-    for index in sorted(by_turn):
-        pair = by_turn[index]
-        user_message = pair.get("user")
-        assistant_message = pair.get("assistant")
-        if user_message is None or assistant_message is None:
-            continue
+    for user_message, assistant_message in _complete_pairs(messages):
         turns.append(
             HistoryTurn(
                 question=user_message.content,
@@ -274,6 +281,31 @@ def load_history(
         .all()
     )
     return _turns_from_messages(list(messages))
+
+
+def load_guidance(
+    session: Session, conversation_id: str, owner: Owner
+) -> tuple[Guidance | None, ...]:
+    """Each stored turn's guidance, aligned with `load_history`'s turns.
+
+    Kept apart from `HistoryTurn` on purpose: history is replayed into later
+    prompts and must hold only validated claims, and guidance is unvalidated
+    (if guarded) prose. Same ownership check as `load_history`.
+    """
+    _require_owned_conversation(session, conversation_id, owner)
+    messages = (
+        session.execute(
+            select(Message)
+            .where(Message.conversation_id == conversation_id)
+            .order_by(Message.turn_index, Message.created_at)
+        )
+        .scalars()
+        .all()
+    )
+    return tuple(
+        Guidance.model_validate(assistant.guidance) if assistant.guidance else None
+        for _, assistant in _complete_pairs(list(messages))
+    )
 
 
 def _assistant_content(answer: Any) -> str:
@@ -335,6 +367,11 @@ def append_turn(
             ],
             turn_index=localised.turn_index,
             language=localised.language,
+            guidance=(
+                localised.guidance.model_dump(mode="json")
+                if getattr(localised, "guidance", None) is not None
+                else None
+            ),
         )
     )
     conversation.updated_at = datetime.now(UTC)

@@ -21,6 +21,8 @@ import uuid
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from openlaw.answers.contacts import contacts_for
+from openlaw.answers.guidance import Guidance, GuidanceStep
 from openlaw.answers.escalation import (
     CrisisKind,
     Helpline,
@@ -395,6 +397,52 @@ class DocumentCitationCard(BaseModel):
     page_number: int
 
 
+
+class ContactCard(BaseModel):
+    """A vetted contact, rendered from `openlaw.answers.contacts.CONTACTS`."""
+
+    model_config = ConfigDict(frozen=True)
+
+    label: str
+    phone: str | None = None
+    url: str | None = None
+
+
+class GuidanceCard(BaseModel):
+    """"What you can do": practical guidance shown before the cited law.
+
+    Unvalidated model prose, guarded (`openlaw.answers.guidance_guard`) and
+    labelled on screen as practical guidance, not legal advice. Contacts are
+    resolved here from the vetted table; the model only ever named keys.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    summary: str
+    steps: list[GuidanceStep]
+    contacts: list[ContactCard]
+    ask_a_lawyer: list[str]
+
+
+def guidance_card(guidance: Guidance | None, language: str) -> GuidanceCard | None:
+    """The wire form of `guidance` in `language`, or None."""
+    if guidance is None:
+        return None
+    return GuidanceCard(
+        summary=guidance.summary,
+        steps=list(guidance.steps),
+        contacts=[
+            ContactCard(
+                label=contact.label_hi if language == "hi" else contact.label,
+                phone=contact.phone,
+                url=contact.url,
+            )
+            for contact in contacts_for(guidance.contacts)
+        ],
+        ask_a_lawyer=list(guidance.ask_a_lawyer),
+    )
+
+
 class AskResponse(BaseModel):
     """A verified answer with everything needed to render it responsibly.
 
@@ -430,6 +478,8 @@ class AskResponse(BaseModel):
     document_answer: str | None = None
     #: The excerpts `document_answer` points at -- filename and page, no URL.
     document_citations: tuple[DocumentCitationCard, ...] = ()
+    #: "What you can do", shown before the answer; None when there is none.
+    guidance: GuidanceCard | None = None
 
 
 class DocumentSummary(BaseModel):
@@ -521,6 +571,8 @@ class ConversationTurnCard(BaseModel):
     #: .parse_excerpt_id`) plus the filename of the still-attached document --
     #: no new column, and no decryption.
     document_citations: tuple[DocumentCitationCard, ...] = ()
+    #: The guidance stored with this turn; None for turns stored without it.
+    guidance: GuidanceCard | None = None
 
 
 class ConversationDocumentCard(BaseModel):
@@ -895,4 +947,5 @@ def to_response(
             localised.document_claims, localised.language
         ),
         document_citations=_document_citation_cards(localised),
+        guidance=guidance_card(localised.guidance, localised.language),
     )
