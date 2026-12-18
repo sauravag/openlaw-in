@@ -1,3 +1,4 @@
+import { useId } from 'react'
 import { getStrings } from '@/lib/strings'
 import type { ContactData, GuidanceData } from '@/lib/types'
 
@@ -36,9 +37,12 @@ function ContactLink({ contact }: { contact: ContactData }) {
  */
 export default function GuidanceView({ guidance, language }: GuidanceViewProps) {
   const strings = getStrings(language)
+  // One id per block: a thread renders several, and a shared id would label
+  // every section with the first turn's heading.
+  const headingId = useId()
   return (
-    <section aria-labelledby="guidance-heading" className="flex flex-col gap-3 rounded-lg border border-line p-4">
-      <h2 id="guidance-heading" className="text-sm font-bold text-muted">
+    <section aria-labelledby={headingId} className="flex flex-col gap-3 rounded-lg border border-line p-4">
+      <h2 id={headingId} className="text-sm font-bold text-muted">
         {strings.guidanceHeading}
       </h2>
       <p className="text-sm text-muted">{strings.guidanceLabel}</p>

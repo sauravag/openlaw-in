@@ -76,10 +76,28 @@ def test_unknown_contact_keys_are_removed() -> None:
     assert guard_guidance(guidance, claim_count=2).contacts == ("legal_aid",)
 
 
-def test_a_summary_that_states_law_discards_the_whole_guidance() -> None:
-    guidance = CLEAN.model_copy(update={"summary": "Under section 35 you must go."})
+def test_a_summary_that_states_law_is_replaced_and_the_steps_kept(caplog) -> None:
+    """Live check: a summary that mentioned a time limit discarded six good
+    steps. The English pass now swaps in a fixed summary instead."""
+    import logging
 
-    assert guard_guidance(guidance, claim_count=2) is None
+    from openlaw.answers.guidance_guard import NEUTRAL_SUMMARY
+
+    guidance = CLEAN.model_copy(update={"summary": "You have three years to sue."})
+
+    with caplog.at_level(logging.INFO, logger="openlaw.answers.guidance_guard"):
+        guarded = guard_guidance(guidance, claim_count=2)
+
+    assert guarded.summary == NEUTRAL_SUMMARY
+    assert guarded.steps == CLEAN.steps
+    assert "replaced the summary" in caplog.text
+    assert "three years" not in caplog.text
+
+
+def test_after_translation_an_unsafe_summary_still_discards_the_guidance() -> None:
+    guidance = CLEAN.model_copy(update={"summary": "धारा 35 के तहत जाना होगा।"})
+
+    assert guard_guidance(guidance, claim_count=2, replace_unsafe_summary=False) is None
 
 
 def test_ordinary_words_like_act_quickly_are_kept() -> None:
@@ -136,3 +154,49 @@ def test_the_guard_logs_how_much_it_dropped_without_the_text(caplog) -> None:
 
     assert "dropped 1 of 3 steps and 1 of 2 lawyer questions" in caplog.text
     assert "15100" not in caplog.text
+
+
+# --- Final review, Important 1: law written in words, penalties, deadlines --
+
+LAW_IN_WORDS = [
+    "File the complaint under the IPC.",
+    "Under BNSS the police must give notice.",
+    "Ask under the CrPC for a copy.",
+    "This can mean up to seven years in jail.",
+    "He could be fined heavily.",
+    "There is a fine of up to one lakh rupees.",
+    "The punishment is severe.",
+    "As in Lalita Kumari v State, the police must register it.",
+    "Apply under the domestic violence act.",
+    "The code of criminal procedure lets you ask for this.",
+    "Rely on Section one hundred seventy-nine.",
+    "File the 2nd appeal within 30 days.",
+    "You have ninety days to reply.",
+    "Respond within 24 hours.",
+    "इसमें सात साल की जेल हो सकती है।",
+    "जुर्माना लग सकता है।",
+    "30 दिन के अंदर अपील करें।",
+    "कलम 12 नुसार अर्ज करा.",
+]
+
+
+@pytest.mark.parametrize("bad", LAW_IN_WORDS)
+def test_law_penalties_and_deadlines_in_words_are_dropped(bad: str) -> None:
+    guidance = CLEAN.model_copy(update={"steps": CLEAN.steps + (GuidanceStep(text=bad),)})
+
+    assert guard_guidance(guidance, claim_count=2).steps == CLEAN.steps
+
+
+@pytest.mark.parametrize(
+    "fine",
+    [
+        "Act quickly and keep every receipt.",
+        "It is fine to ask for a written copy.",
+        "Keep a diary of every incident.",
+        "Ask a lawyer before you sign anything.",
+    ],
+)
+def test_ordinary_advice_is_kept(fine: str) -> None:
+    step = GuidanceStep(text=fine)
+
+    assert guard_guidance(CLEAN.model_copy(update={"steps": (step,)}), claim_count=2).steps == (step,)

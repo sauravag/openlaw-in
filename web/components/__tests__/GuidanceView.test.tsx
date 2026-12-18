@@ -73,4 +73,18 @@ describe('GuidanceView', () => {
     expect(screen.getByRole('heading', { name: 'आप क्या कर सकते हैं' })).toBeInTheDocument()
     expect(screen.getByText('व्यावहारिक मार्गदर्शन, क़ानूनी सलाह नहीं।')).toBeInTheDocument()
   })
+
+  it('gives each guidance block its own heading id, so each section is labelled by its own heading', () => {
+    render(
+      <>
+        <GuidanceView guidance={guidance} language="en" />
+        <GuidanceView guidance={{ ...guidance, summary: 'Second turn.' }} language="en" />
+      </>,
+    )
+
+    const sections = screen.getAllByRole('region', { name: 'What you can do' })
+    const ids = sections.map((section) => section.getAttribute('aria-labelledby'))
+    expect(new Set(ids).size).toBe(2)
+  })
 })
+

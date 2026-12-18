@@ -151,3 +151,30 @@ def test_the_token_budget_fits_six_full_steps() -> None:
 
     assert GUIDANCE_MAX_TOKENS == 1500
     assert "under 30 words" in GUIDANCE_SYSTEM_PROMPT
+
+
+# --- Final review (regraded): a blank item must not lose all the guidance ---
+
+
+def test_blank_steps_and_lawyer_questions_are_dropped_not_fatal() -> None:
+    reply = _reply(
+        steps=[{"text": "  ", "claim_refs": []}, {"text": "Ask in writing.", "claim_refs": []}],
+        ask_a_lawyer=["", "Can they do this?"],
+    )
+
+    guidance = generate_guidance(QUESTION, ANSWER, StubAdapter([reply]), ModelRegistry())
+
+    assert [s.text for s in guidance.steps] == ["Ask in writing."]
+    assert guidance.ask_a_lawyer == ("Can they do this?",)
+
+
+def test_an_invalid_reply_logs_which_field_failed_but_not_the_text(caplog) -> None:
+    import logging
+
+    reply = _reply(steps=[{"text": "Call the clinic at the court.", "claim_refs": ["first"]}])
+
+    with caplog.at_level(logging.WARNING, logger="openlaw.answers.guidance"):
+        assert generate_guidance(QUESTION, ANSWER, StubAdapter([reply]), ModelRegistry()) is None
+
+    assert "steps.0.claim_refs.0" in caplog.text
+    assert "clinic" not in caplog.text

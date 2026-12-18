@@ -615,7 +615,9 @@ def _localised_guidance(
     translated = translate_guidance(
         english_guidance, turn.language, turn.adapter, turn.registry, turn.glossary
     )
-    return guard_guidance(translated, len(answer.claims)) if translated is not None else None
+    if translated is None:
+        return None
+    return guard_guidance(translated, len(answer.claims), replace_unsafe_summary=False)
 
 
 def _answer_turn(turn: _Turn, english_query: str) -> LocalisedAnswer:

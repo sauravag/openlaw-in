@@ -37,6 +37,9 @@ from openlaw.answers.validate import ValidatedAnswer
 logger = logging.getLogger(__name__)
 
 GUIDANCE_TIMEOUT_SECONDS = 20.0
+#: The translation of guidance is bounded too, so a Hindi answer is never held
+#: past the browser's 120 s limit by optional guidance (final review).
+GUIDANCE_TRANSLATION_TIMEOUT_SECONDS = 15.0
 #: Six steps from a verbose model overran 700 tokens mid-JSON (live check).
 GUIDANCE_MAX_TOKENS = 1500
 #: The question is context, not the subject; the claims are always sent whole.
@@ -44,8 +47,11 @@ GUIDANCE_QUESTION_CHARS = 4000
 MAX_GUIDANCE_STEPS = 6
 MAX_LAWYER_QUESTIONS = 3
 
-_GUIDANCE_WORKERS = 4
-_GUIDANCE_EXECUTOR = ThreadPoolExecutor(
+#: Bounded calls that time out are abandoned but keep their worker until the
+#: provider answers; 8 leaves headroom for two stages per turn under a slowdown.
+_GUIDANCE_WORKERS = 8
+#: Shared with `openlaw.language.translate.translate_guidance`.
+GUIDANCE_EXECUTOR = ThreadPoolExecutor(
     max_workers=_GUIDANCE_WORKERS, thread_name_prefix="guidance"
 )
 
@@ -140,8 +146,12 @@ def _parse_guidance(payload: str) -> Guidance:
     data = json.loads(payload)
     if not isinstance(data, dict) or set(data) != set(GUIDANCE_SCHEMA["required"]):
         raise ValueError("guidance is not an object with exactly the schema's keys")
-    data["steps"] = list(data["steps"])[:MAX_GUIDANCE_STEPS]
-    data["ask_a_lawyer"] = list(data["ask_a_lawyer"])[:MAX_LAWYER_QUESTIONS]
+    # A blank item would fail validation and lose ALL the guidance (and break
+    # the translation parse), so it is dropped here instead.
+    steps = [step for step in data["steps"] if isinstance(step, dict) and str(step.get("text", "")).strip()]
+    questions = [q for q in data["ask_a_lawyer"] if isinstance(q, str) and q.strip()]
+    data["steps"] = steps[:MAX_GUIDANCE_STEPS]
+    data["ask_a_lawyer"] = questions[:MAX_LAWYER_QUESTIONS]
     return Guidance.model_validate(data)
 
 
@@ -156,7 +166,7 @@ def generate_guidance(
     None on any failure. Never raises -- see the module docstring."""
     if not answer.claims:
         return FALLBACK_GUIDANCE
-    future = _GUIDANCE_EXECUTOR.submit(
+    future = GUIDANCE_EXECUTOR.submit(
         adapter.complete,
         model=registry.for_role(ModelRole.GENERATOR),
         system=GUIDANCE_SYSTEM_PROMPT,
@@ -171,7 +181,12 @@ def generate_guidance(
     except FutureTimeoutError:
         future.cancel()
         logger.warning("guidance timed out after %.1fs; answering without it.", timeout_seconds)
-    except (ValueError, ValidationError) as error:
+    except ValidationError as error:
+        # Field locations and error types only, never values: they can echo
+        # the person's own words.
+        fields = ", ".join(".".join(map(str, e["loc"])) + f" ({e['type']})" for e in error.errors())
+        logger.warning("guidance reply was invalid; answering without it. fields=%s", fields)
+    except ValueError as error:
         logger.warning("guidance reply was invalid; answering without it. error=%s", type(error).__name__)
     except Exception as error:
         logger.warning("guidance failed; answering without it. error=%s: %s", type(error).__name__, error)
