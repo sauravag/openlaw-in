@@ -427,6 +427,8 @@ _HELPLINE_LABELS: dict[str, tuple[str, str]] = {
     "1098": ("Child helpline", "बाल हेल्पलाइन"),
     "14416": ("Tele-MANAS (mental health support)", "टेली-मानस (मानसिक स्वास्थ्य सहायता)"),
     "14433": ("National Human Rights Commission", "राष्ट्रीय मानवाधिकार आयोग"),
+    "1930": ("Cyber crime helpline", "साइबर अपराध हेल्पलाइन"),
+    "14567": ("Elderline (senior citizens)", "एल्डरलाइन (वरिष्ठ नागरिक)"),
     NALSA_HELPLINE: ("Free legal aid (NALSA)", "मुफ़्त कानूनी सहायता (NALSA)"),
 }
 
