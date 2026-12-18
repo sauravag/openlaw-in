@@ -2,6 +2,7 @@ import { getStrings } from '@/lib/strings'
 import type { AnswerData } from '@/lib/types'
 import CrisisAlert from './CrisisAlert'
 import DocumentCitationList from './DocumentCitationList'
+import GuidanceView from './GuidanceView'
 import HelplineList from './HelplineList'
 import SourceList from './SourceList'
 
@@ -87,6 +88,8 @@ export default function AnswerView({ data, showCrisis = true }: AnswerViewProps)
         />
       )}
 
+      {/* "What you can do" comes before the law, after any crisis block. */}
+      {data.guidance && <GuidanceView guidance={data.guidance} language={data.language} />}
       <div
         data-testid={data.is_answerable ? undefined : 'unanswerable'}
         className="flex flex-col gap-3"

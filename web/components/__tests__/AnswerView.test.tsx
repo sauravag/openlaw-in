@@ -324,4 +324,39 @@ describe('an answer whose only law is tribunal decisions', () => {
     expect(screen.getByText(strings.tribunalOnlyHeading)).toBeInTheDocument()
     expect(screen.queryByText(strings.persuasiveOnlyHeading)).toBeNull()
   })
+
+  describe('with practical guidance', () => {
+    const strings = getStrings('en')
+    const guidance = {
+      summary: 'Ask for the refund in writing.',
+      steps: [{ text: 'Write to your landlord.', claim_refs: [1] }],
+      contacts: [],
+      ask_a_lawyer: [],
+    }
+
+    it('puts "What you can do" before "What the law says"', () => {
+      render(<AnswerView data={{ ...baseAnswer, guidance }} />)
+
+      const doing = screen.getByRole('heading', { name: 'What you can do' })
+      const law = screen.getByRole('heading', { name: strings.answerHeading })
+      expect(doing.compareDocumentPosition(law) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    })
+
+    it('keeps the crisis alert above the guidance', () => {
+      render(
+        <AnswerView data={{ ...baseAnswer, guidance, crisis_response: 'If you are in danger, call 112.' }} />,
+      )
+
+      const alert = screen.getByRole('alert')
+      const doing = screen.getByRole('heading', { name: 'What you can do' })
+      expect(alert.compareDocumentPosition(doing) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    })
+
+    it('renders exactly as before when there is no guidance', () => {
+      render(<AnswerView data={{ ...baseAnswer, guidance: null }} />)
+
+      expect(screen.queryByRole('heading', { name: 'What you can do' })).toBeNull()
+    })
+  })
 })
+

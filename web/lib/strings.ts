@@ -97,6 +97,13 @@ export interface UIStrings {
   attachedToThisTurnLabel: string;
   /** Says a replayed turn came back from storage, and what is missing from it. */
   restoredTurnNote: string;
+  /** "What you can do" -- practical guidance above the cited law. */
+  guidanceHeading: string;
+  guidanceLabel: string;
+  guidanceStepsLabel: string;
+  seeLawBelow: string;
+  contactsHeading: string;
+  askALawyerHeading: string;
   /** The destructive control that removes a conversation and its documents. */
   deleteConversationLabel: string;
   /** Heading of the attached-documents section. */
@@ -222,6 +229,12 @@ export type StringKey = {
 }[keyof UIStrings];
 
 const EN: UIStrings = {
+  guidanceHeading: "What you can do",
+  guidanceLabel: "Practical guidance, not legal advice.",
+  guidanceStepsLabel: "Steps you can take",
+  seeLawBelow: "(see What the law says below)",
+  contactsHeading: "Who can help",
+  askALawyerHeading: "Questions to ask a lawyer",
   tagline: "Free answers about Indian law, with the government source attached.",
   intro:
     "Ask a question about Indian law and get an answer grounded in a government source you can check yourself. This is legal information, not legal advice. No account needed.",
@@ -384,6 +397,12 @@ const EN: UIStrings = {
 };
 
 const HI: UIStrings = {
+  guidanceHeading: "आप क्या कर सकते हैं",
+  guidanceLabel: "व्यावहारिक मार्गदर्शन, क़ानूनी सलाह नहीं।",
+  guidanceStepsLabel: "आप ये कदम उठा सकते हैं",
+  seeLawBelow: "(नीचे 'कानून क्या कहता है' देखें)",
+  contactsHeading: "कौन मदद कर सकता है",
+  askALawyerHeading: "वकील से पूछने के लिए सवाल",
   tagline: "भारतीय कानून पर मुफ़्त उत्तर, साथ में सरकारी स्रोत।",
   intro:
     "भारतीय कानून से जुड़ा सवाल पूछें और सरकारी स्रोत पर आधारित उत्तर पाएं, जिसे आप खुद जाँच सकते हैं। यह कानूनी जानकारी है, कानूनी सलाह नहीं। किसी खाते की ज़रूरत नहीं।",

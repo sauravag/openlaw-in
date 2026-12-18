@@ -3,6 +3,7 @@ import { getStrings, type UIStrings } from '@/lib/strings'
 import type { ThreadTurn } from '@/lib/thread'
 import type { ConversationTurnCardData } from '@/lib/types'
 import AnswerView from './AnswerView'
+import GuidanceView from './GuidanceView'
 import CrisisAlert from './CrisisAlert'
 import DocumentCitationList from './DocumentCitationList'
 import QuestionBubble from './QuestionBubble'
@@ -55,6 +56,7 @@ function ReplayedTurn({ data, strings }: ReplayedTurnProps) {
           language={data.language}
         />
       )}
+      {data.guidance && <GuidanceView guidance={data.guidance} language={data.language} />}
       <p className="text-lg leading-relaxed whitespace-pre-line text-ink">{data.answer}</p>
       <DocumentCitationList
         documentAnswer={data.document_answer}
