@@ -79,4 +79,10 @@ describe('Composer', () => {
     expect(screen.getByLabelText(hi.questionLabel)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: hi.askButton })).toBeInTheDocument()
   })
+
+  it('lets a question run to 10,000 characters', () => {
+    renderComposer()
+    const box = screen.getByLabelText(strings.questionLabel) as HTMLTextAreaElement
+    expect(box.maxLength).toBe(10_000)
+  })
 })

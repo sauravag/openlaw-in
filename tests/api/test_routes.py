@@ -409,8 +409,12 @@ def test_rejects_a_blank_question() -> None:
     assert _client().post("/ask", json={"question": "   "}).status_code == 422
 
 
+def test_accepts_a_question_of_exactly_ten_thousand_characters() -> None:
+    assert _client().post("/ask", json={"question": "x" * 10_000}).status_code == 200
+
+
 def test_rejects_an_overlong_question() -> None:
-    assert _client().post("/ask", json={"question": "x" * 2001}).status_code == 422
+    assert _client().post("/ask", json={"question": "x" * 10_001}).status_code == 422
 
 
 # --- Final whole-plan review, M1: a 422 is a terminal response too, and must
@@ -424,7 +428,7 @@ def test_a_malformed_request_still_carries_the_escalation_footer_and_helplines()
     `{"detail": [...]}` 422 -- no `escalation_footer`, no `helplines` --
     contradicting `openlaw.api.refusal`'s opening claim that EVERY terminal
     response carries help."""
-    response = _client().post("/ask", json={"question": "x" * 2001})
+    response = _client().post("/ask", json={"question": "x" * 10_001})
 
     assert response.status_code == 422
     body = response.json()

@@ -5,7 +5,8 @@ import { getStrings } from '@/lib/strings'
 import { useAutoGrow } from '@/lib/useAutoGrow'
 import { useIsHydrated } from '@/lib/useIsHydrated'
 
-const QUESTION_MAX_LENGTH = 2000
+/** Must match `MAX_QUESTION_CHARS` in `openlaw.api.schemas`. */
+const QUESTION_MAX_LENGTH = 10_000
 /** About six lines of 17px type at 1.6 line height, plus padding; beyond
  * this the box scrolls inside itself instead of eating the thread. */
 const TEXTAREA_MAX_HEIGHT_PX = 190

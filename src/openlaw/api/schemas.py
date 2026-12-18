@@ -192,6 +192,11 @@ def _static_text(pairs: dict[str, str], language: str) -> str:
     return pairs.get(language, pairs["en"])
 
 
+#: The longest question `/ask` accepts. Long enough for a detailed account of
+#: someone's situation; the web composer's `QUESTION_MAX_LENGTH` must match.
+MAX_QUESTION_CHARS = 10_000
+
+
 class AskRequest(BaseModel):
     """A question from a user.
 
@@ -222,7 +227,7 @@ class AskRequest(BaseModel):
     rejected at this boundary rather than trusted downstream.
     """
 
-    question: str = Field(min_length=1, max_length=2000)
+    question: str = Field(min_length=1, max_length=MAX_QUESTION_CHARS)
     language: str | None = Field(default=None, max_length=8)
     state: str | None = Field(default=None, max_length=64)
     #: The conversation this turn continues, or `None` to start a new one.
