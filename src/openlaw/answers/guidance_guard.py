@@ -12,10 +12,13 @@ Pure: no I/O, no model.
 
 from __future__ import annotations
 
+import logging
 import re
 
 from openlaw.answers.contacts import CONTACTS
 from openlaw.answers.guidance import Guidance, GuidanceStep
+
+logger = logging.getLogger(__name__)
 
 _LAW_OR_CONTACT_PATTERNS: tuple[re.Pattern[str], ...] = (
     # Provisions: "section 12", "Section 179(2)", "Article 21", "Rule 139".
@@ -61,4 +64,13 @@ def guard_guidance(guidance: Guidance, claim_count: int) -> Guidance | None:
     )
     contacts = tuple(dict.fromkeys(key for key in guidance.contacts if key in CONTACTS))
     questions = tuple(q for q in guidance.ask_a_lawyer if _is_clean(q))
+    if len(steps) < len(guidance.steps) or len(questions) < len(guidance.ask_a_lawyer):
+        # Counts only: the dropped text can hold a person's details.
+        logger.info(
+            "guidance guard dropped %d of %d steps and %d of %d lawyer questions",
+            len(guidance.steps) - len(steps),
+            len(guidance.steps),
+            len(guidance.ask_a_lawyer) - len(questions),
+            len(guidance.ask_a_lawyer),
+        )
     return Guidance(summary=guidance.summary, steps=steps, contacts=contacts, ask_a_lawyer=questions)

@@ -1446,3 +1446,20 @@ def test_a_translation_that_adds_law_or_a_number_is_guarded_again() -> None:
     assert result.guidance.summary == "मकान मालिक को जमा राशि लौटानी चाहिए।"
     assert result.guidance.steps == ()
     assert result.guidance.ask_a_lawyer == ()
+
+
+def test_a_crisis_turn_with_no_legal_answer_stores_no_guidance_either() -> None:
+    """Live check (Task 8): the API already hides guidance on a crisis turn
+    with no legal answer, but the pipeline still produced the fallback, which
+    was stored and so reappeared on reload."""
+    adapter = StubAdapter(["my husband beats me", _insufficient_generation()])
+
+    result = answer_in_language(
+        "my husband beats me", _Retriever(), adapter, ModelRegistry(), _glossary(),
+        with_guidance=True,
+    )
+
+    assert result.crisis is CrisisKind.DOMESTIC_VIOLENCE
+    assert result.answer.is_answerable is False
+    assert result.guidance is None
+    assert result.english_guidance is None

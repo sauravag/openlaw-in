@@ -141,3 +141,13 @@ def test_an_answer_with_no_claims_gets_the_fallback_without_a_call() -> None:
     assert generate_guidance(QUESTION, empty, adapter, ModelRegistry()) == FALLBACK_GUIDANCE
     assert adapter.calls == []
     assert FALLBACK_GUIDANCE.contacts == ("legal_aid",)
+
+
+# --- Live check (Task 8): a real model's six steps overran 700 tokens -------
+
+
+def test_the_token_budget_fits_six_full_steps() -> None:
+    from openlaw.answers.guidance import GUIDANCE_MAX_TOKENS
+
+    assert GUIDANCE_MAX_TOKENS == 1500
+    assert "under 30 words" in GUIDANCE_SYSTEM_PROMPT

@@ -696,6 +696,11 @@ def _answer_crisis_turn(
             turn.turn_index,
             turn.earlier_crisis,
         )
+    if not answered.answer.is_answerable:
+        # A crisis with no legal answer renders as the helpline answer alone
+        # (`openlaw.api.schemas._crisis_only_response`); guidance stored here
+        # would reappear on reload where the live turn never showed it.
+        answered = answered.model_copy(update={"guidance": None, "english_guidance": None})
     return _with_question_crisis(
         answered, crisis, turn.document_crisis, turn.earlier_crisis
     )

@@ -37,7 +37,8 @@ from openlaw.answers.validate import ValidatedAnswer
 logger = logging.getLogger(__name__)
 
 GUIDANCE_TIMEOUT_SECONDS = 20.0
-GUIDANCE_MAX_TOKENS = 700
+#: Six steps from a verbose model overran 700 tokens mid-JSON (live check).
+GUIDANCE_MAX_TOKENS = 1500
 #: The question is context, not the subject; the claims are always sent whole.
 GUIDANCE_QUESTION_CHARS = 4000
 MAX_GUIDANCE_STEPS = 6
@@ -87,7 +88,7 @@ that have already been checked against Indian law.
 Write in plain, kind, simple English:
 - "summary": two or three sentences on where they stand.
 - "steps": up to {MAX_GUIDANCE_STEPS} concrete things they can do, most urgent \
-first. When a step relies on a legal point, put that point's number in \
+first, each under 30 words. When a step relies on a legal point, put that point's number in \
 "claim_refs" instead of restating the law.
 - "contacts": which of these contacts would help, by key only: \
 {", ".join(sorted(CONTACTS))}.

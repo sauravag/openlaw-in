@@ -119,3 +119,20 @@ def test_an_ordinary_hindi_step_is_kept() -> None:
     guidance = CLEAN.model_copy(update={"steps": (step,)})
 
     assert guard_guidance(guidance, claim_count=2).steps == (step,)
+
+
+def test_the_guard_logs_how_much_it_dropped_without_the_text(caplog) -> None:
+    import logging
+
+    guidance = CLEAN.model_copy(
+        update={
+            "steps": CLEAN.steps + (GuidanceStep(text="Call 15100 now."),),
+            "ask_a_lawyer": CLEAN.ask_a_lawyer + ("Is section 12 relevant?",),
+        }
+    )
+
+    with caplog.at_level(logging.INFO, logger="openlaw.answers.guidance_guard"):
+        guard_guidance(guidance, claim_count=2)
+
+    assert "dropped 1 of 3 steps and 1 of 2 lawyer questions" in caplog.text
+    assert "15100" not in caplog.text
