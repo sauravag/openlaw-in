@@ -604,6 +604,20 @@ def _guidance_for(
     return guard_guidance(guidance, len(answer.claims)) if guidance is not None else None
 
 
+def _localised_guidance(
+    english_guidance: Guidance | None, answer: ValidatedAnswer, turn: _Turn
+) -> Guidance | None:
+    """`english_guidance` in the reply language, guarded AGAIN after
+    translation: a translator could reintroduce a section number, a law's
+    name or a phone number the English guard had kept out."""
+    if english_guidance is None:
+        return None
+    translated = translate_guidance(
+        english_guidance, turn.language, turn.adapter, turn.registry, turn.glossary
+    )
+    return guard_guidance(translated, len(answer.claims)) if translated is not None else None
+
+
 def _answer_turn(turn: _Turn, english_query: str) -> LocalisedAnswer:
     """Retrieve, generate, validate and translate one turn's answer.
 
@@ -633,13 +647,7 @@ def _answer_turn(turn: _Turn, english_query: str) -> LocalisedAnswer:
     return LocalisedAnswer(
         answer=localised,
         english_answer=result.answer,
-        guidance=(
-            translate_guidance(
-                english_guidance, turn.language, turn.adapter, turn.registry, turn.glossary
-            )
-            if english_guidance is not None
-            else None
-        ),
+        guidance=_localised_guidance(english_guidance, result.answer, turn),
         english_guidance=english_guidance,
         language=turn.language,
         english_query=english_query,

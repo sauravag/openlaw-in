@@ -1423,3 +1423,26 @@ def test_guidance_is_off_unless_asked_for() -> None:
 
     assert result.guidance is None
     assert len(adapter.calls) == 3
+
+
+
+def test_a_translation_that_adds_law_or_a_number_is_guarded_again() -> None:
+    sneaky = json.dumps(
+        {
+            "summary": "मकान मालिक को जमा राशि लौटानी चाहिए।",
+            "claims": [
+                {"id": 0, "text": "धारा 35 के तहत लिखित में वापसी माँगें।"},
+                {"id": 1, "text": "१५१०० पर कॉल करें?"},
+            ],
+        },
+        ensure_ascii=False,
+    )
+    adapter = StubAdapter(
+        [_SAFE_CLASSIFIER_RESPONSE, "english query", _generation(), TRANSLATED, GUIDANCE, sneaky]
+    )
+
+    result = answer_in_language("हिंदी प्रश्न", _Retriever(), adapter, ModelRegistry(), _glossary(), with_guidance=True)
+
+    assert result.guidance.summary == "मकान मालिक को जमा राशि लौटानी चाहिए।"
+    assert result.guidance.steps == ()
+    assert result.guidance.ask_a_lawyer == ()

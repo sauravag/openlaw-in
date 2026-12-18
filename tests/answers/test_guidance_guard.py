@@ -93,3 +93,29 @@ def test_the_fixed_fallback_survives_the_guard() -> None:
     from openlaw.answers.guidance import FALLBACK_GUIDANCE
 
     assert guard_guidance(FALLBACK_GUIDANCE, claim_count=0) == FALLBACK_GUIDANCE
+
+
+# --- Security review: translated guidance must be guarded too --------------
+
+HINDI_LAW_OR_CONTACT = [
+    "धारा 35 के तहत नोटिस माँगें।",
+    "घरेलू हिंसा अधिनियम के तहत आवेदन करें।",
+    "अनुच्छेद के अनुसार आपके अधिकार हैं।",
+    "भारतीय न्याय संहिता लागू होती है।",
+    "इसमें कारावास हो सकता है।",
+    "१५१०० पर कॉल करें।",
+]
+
+
+@pytest.mark.parametrize("bad", HINDI_LAW_OR_CONTACT)
+def test_a_hindi_step_that_states_law_or_a_number_is_dropped(bad: str) -> None:
+    guidance = CLEAN.model_copy(update={"steps": CLEAN.steps + (GuidanceStep(text=bad),)})
+
+    assert guard_guidance(guidance, claim_count=2).steps == CLEAN.steps
+
+
+def test_an_ordinary_hindi_step_is_kept() -> None:
+    step = GuidanceStep(text="अधिकारियों से लिखित नोटिस माँगें।", claim_refs=(2,))
+    guidance = CLEAN.model_copy(update={"steps": (step,)})
+
+    assert guard_guidance(guidance, claim_count=2).steps == (step,)

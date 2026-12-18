@@ -1,7 +1,8 @@
 """Keep law and contact details out of the practical guidance.
 
 The guidance is unvalidated model prose (`openlaw.answers.guidance`), so
-nothing in it may look like a legal rule or a way to reach someone: law
+nothing in it may look like a legal rule or a way to reach someone, in
+English or (after translation) Hindi: law
 belongs only in the validated claims, and contacts only in
 `openlaw.answers.contacts.CONTACTS`. This guard is deliberately blunt --
 it drops a whole step or lawyer question that matches any pattern rather
@@ -31,6 +32,10 @@ _LAW_OR_CONTACT_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"\d[\d,\s-]{2,}\d|\d{3,}"),
     # Links and emails.
     re.compile(r"https?://|\bwww\.|@"),
+    # The same in Hindi, because translated guidance is guarded again
+    # (`openlaw.language.pipeline._answer_turn`): section, Act, article,
+    # Sanhita, imprisonment. `\d` above already matches Devanagari digits.
+    re.compile(r"धारा|अधिनियम|अनुच्छेद|संहिता|कारावास"),
 )
 
 
