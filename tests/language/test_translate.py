@@ -656,3 +656,40 @@ def test_an_english_answer_keeps_its_document_claims_untranslated() -> None:
     assert adapter.calls == []
     assert result.document_claims == (_DOCUMENT_CLAIM,)
     assert result.document_citations == (_DOCUMENT_CITATION,)
+
+
+# --- Final review, Important 2: guidance translation must be bounded --------
+
+import threading as _threading  # noqa: E402
+
+from openlaw.answers.guidance import Guidance as _Guidance  # noqa: E402
+from openlaw.language.translate import translate_guidance as _translate_guidance  # noqa: E402
+
+
+class _HangingAdapter:
+    def __init__(self) -> None:
+        self.release = _threading.Event()
+
+    def complete(self, **_: object):
+        self.release.wait(5)
+        raise RuntimeError("released")
+
+
+def test_a_hung_guidance_translation_gives_up_within_its_timeout() -> None:
+    import time
+
+    from openlaw.answers.models import ModelRegistry
+    from openlaw.language.glossary import Glossary
+
+    adapter = _HangingAdapter()
+    started = time.monotonic()
+    try:
+        result = _translate_guidance(
+            _Guidance(summary="Ask in writing."), "hi", adapter, ModelRegistry(), Glossary(terms=()),
+            timeout_seconds=0.2,
+        )
+    finally:
+        adapter.release.set()
+
+    assert result is None
+    assert time.monotonic() - started < 1.5

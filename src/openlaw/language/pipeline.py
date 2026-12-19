@@ -229,6 +229,8 @@ from openlaw.answers.escalation import (
     nalsa_helpline,
 )
 from openlaw.answers.generate import _failures_of, generate_turn
+from openlaw.answers.guidance import Guidance, generate_guidance
+from openlaw.answers.guidance_guard import guard_guidance
 from openlaw.answers.history import (
     HistoryTurn,
     carried_chunk_ids,
@@ -240,7 +242,7 @@ from openlaw.answers.validate import DocumentCitation, ValidatedAnswer
 from openlaw.documents.context import DocumentExcerpt, select_excerpts
 from openlaw.language.detect import detect_language
 from openlaw.language.glossary import Glossary
-from openlaw.language.translate import translate_answer, translate_query
+from openlaw.language.translate import translate_answer, translate_guidance, translate_query
 from openlaw.retrieval.context import RetrievalContext
 
 logger = logging.getLogger(__name__)
@@ -323,6 +325,11 @@ class LocalisedAnswer(BaseModel):
     language: str
     english_query: str
     crisis: CrisisKind | None = None
+    #: "What you can do" in the reply language (`openlaw.answers.guidance`),
+    #: guarded and translated; None when it failed or the turn had no answer.
+    guidance: Guidance | None = None
+    #: The same guidance before translation, for review alongside `english_answer`.
+    english_guidance: Guidance | None = None
     #: Set when a crisis was found in an attached document (Plan 6 Task 10,
     #: ruling 1). Distinct from `crisis`, which means "the QUESTION signalled
     #: danger, so its helplines lead this turn" (the legal answer follows
@@ -579,6 +586,38 @@ class _Turn:
     state: str | None
     turn_index: int
     classifier_failures: tuple[ClassifierFailureEvent, ...]
+    with_guidance: bool = False
+
+
+def _guidance_for(
+    english_query: str, answer: ValidatedAnswer, turn: _Turn
+) -> Guidance | None:
+    """Generated and guarded "What you can do" for this turn, or None.
+
+    Runs after the answer and its translation, on the English answer, so
+    it never changes what the answer says. Never raises. Off unless the
+    caller asked for it (`with_guidance`; production does, see
+    `openlaw.api.deps.build_conversation_answer_fn`)."""
+    if not turn.with_guidance:
+        return None
+    guidance = generate_guidance(english_query, answer, turn.adapter, turn.registry)
+    return guard_guidance(guidance, len(answer.claims)) if guidance is not None else None
+
+
+def _localised_guidance(
+    english_guidance: Guidance | None, answer: ValidatedAnswer, turn: _Turn
+) -> Guidance | None:
+    """`english_guidance` in the reply language, guarded AGAIN after
+    translation: a translator could reintroduce a section number, a law's
+    name or a phone number the English guard had kept out."""
+    if english_guidance is None:
+        return None
+    translated = translate_guidance(
+        english_guidance, turn.language, turn.adapter, turn.registry, turn.glossary
+    )
+    if translated is None:
+        return None
+    return guard_guidance(translated, len(answer.claims), replace_unsafe_summary=False)
 
 
 def _answer_turn(turn: _Turn, english_query: str) -> LocalisedAnswer:
@@ -606,9 +645,12 @@ def _answer_turn(turn: _Turn, english_query: str) -> LocalisedAnswer:
     localised = translate_answer(
         result.answer, turn.language, turn.adapter, turn.registry, turn.glossary
     )
+    english_guidance = _guidance_for(english_query, result.answer, turn)
     return LocalisedAnswer(
         answer=localised,
         english_answer=result.answer,
+        guidance=_localised_guidance(english_guidance, result.answer, turn),
+        english_guidance=english_guidance,
         language=turn.language,
         english_query=english_query,
         footer=result.footer,
@@ -656,6 +698,11 @@ def _answer_crisis_turn(
             turn.turn_index,
             turn.earlier_crisis,
         )
+    if not answered.answer.is_answerable:
+        # A crisis with no legal answer renders as the helpline answer alone
+        # (`openlaw.api.schemas._crisis_only_response`); guidance stored here
+        # would reappear on reload where the live turn never showed it.
+        answered = answered.model_copy(update={"guidance": None, "english_guidance": None})
     return _with_question_crisis(
         answered, crisis, turn.document_crisis, turn.earlier_crisis
     )
@@ -672,6 +719,7 @@ def answer_in_conversation(
     document_crisis: CrisisKind | None = None,
     state: str | None = None,
     language: str | None = None,
+    with_guidance: bool = False,
 ) -> LocalisedAnswer:
     """Answer ONE turn of a conversation, with documents attached or not.
 
@@ -757,6 +805,7 @@ def answer_in_conversation(
         state=state,
         turn_index=len(history),
         classifier_failures=_failures_of(original),
+        with_guidance=with_guidance,
     )
     if original.crisis is not None:
         return _answer_crisis_turn(
@@ -808,6 +857,7 @@ def answer_in_language(
     state: str | None = None,
     language: str | None = None,
     document_crisis_kinds: tuple[str | None, ...] = (),
+    with_guidance: bool = False,
 ) -> LocalisedAnswer:
     """Answer `question` in `language`, or in the language it was asked in.
 
@@ -860,4 +910,5 @@ def answer_in_language(
         document_crisis=_document_crisis(document_crisis_kinds),
         state=state,
         language=language,
+        with_guidance=with_guidance,
     )

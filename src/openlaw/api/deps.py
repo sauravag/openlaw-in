@@ -643,6 +643,7 @@ def build_conversation_answer_fn(settings: Settings) -> ConversationAnswerFn:
             document_crisis=resolve_document_crisis(document_crisis_kinds),
             state=state,
             language=language,
+            with_guidance=True,
         )
 
     return answer_fn

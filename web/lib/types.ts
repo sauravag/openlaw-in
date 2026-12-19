@@ -130,6 +130,32 @@ export interface Helpline {
   label: string
 }
 
+
+/** One practical step; `claim_refs` point at the answer's validated claims. */
+export interface GuidanceStepData {
+  text: string
+  claim_refs: number[]
+}
+
+/** A vetted contact (`openlaw.answers.contacts`), never model-written. */
+export interface ContactData {
+  label: string
+  phone: string | null
+  url: string | null
+}
+
+/**
+ * "What you can do" -- `openlaw.api.schemas.GuidanceCard`. Practical guidance
+ * shown before the cited law; unvalidated (but guarded) model prose, so it is
+ * always labelled as guidance, not legal advice.
+ */
+export interface GuidanceData {
+  summary: string
+  steps: GuidanceStepData[]
+  contacts: ContactData[]
+  ask_a_lawyer: string[]
+}
+
 /**
  * Mirrors `AskResponse`. Deliberately has no `unverified_summary` field --
  * the API never returns one (see `schemas.py`'s module docstring: a model
@@ -167,6 +193,8 @@ export interface AnswerData {
   document_answer?: string | null
   /** The excerpts `document_answer` points at -- filename and page, no URL. */
   document_citations?: DocumentCitationCard[]
+  /** "What you can do"; absent or null from a server or turn without it. */
+  guidance?: GuidanceData | null
 }
 
 /**
@@ -251,6 +279,8 @@ export interface ConversationTurnCardData {
    * from. Without it a restored claim about somebody's lease outlives the only
    * pointer that lets her check it against her own paper. */
   document_citations?: DocumentCitationCard[]
+  /** The guidance stored with this turn, when there is any. */
+  guidance?: GuidanceData | null
 }
 
 /**

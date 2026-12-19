@@ -86,12 +86,22 @@ direction.
 """
 
 import json
+import logging
 
+from concurrent.futures import TimeoutError as FutureTimeoutError
+
+from openlaw.answers.guidance import (
+    GUIDANCE_EXECUTOR,
+    GUIDANCE_TRANSLATION_TIMEOUT_SECONDS,
+    Guidance,
+)
 from openlaw.answers.models import LLMAdapter, ModelRegistry, ModelRole
 from openlaw.answers.schema import Claim, DocumentClaim
 from openlaw.answers.validate import ValidatedAnswer
 from openlaw.language.detect import SUPPORTED_LANGUAGES
 from openlaw.language.glossary import Glossary
+
+logger = logging.getLogger(__name__)
 
 MAX_TRANSLATION_TOKENS = 2048
 
@@ -462,4 +472,63 @@ def translate_answer(
         is_answerable=answer.is_answerable,
         goal_not_covered=answer.goal_not_covered,
         state_law_not_found=answer.state_law_not_found,
+    )
+
+
+def translate_guidance(
+    guidance: Guidance,
+    language: str,
+    adapter: LLMAdapter,
+    registry: ModelRegistry,
+    glossary: Glossary,
+    timeout_seconds: float = GUIDANCE_TRANSLATION_TIMEOUT_SECONDS,
+) -> Guidance | None:
+    """Translate practical guidance into `language`, or None on any failure.
+
+    Its own call, after the answer's: the summary, each step's text and each
+    lawyer question are the prose; `claim_refs` and `contacts` are copied
+    verbatim. None (rather than English) on failure, because English steps
+    inside a Hindi answer read as a broken page, and guidance is optional.
+    Never raises.
+    """
+    if language == "en":
+        return guidance
+    texts = [step.text for step in guidance.steps] + list(guidance.ask_a_lawyer)
+    system = ANSWER_SYSTEM_PROMPT.format(
+        language=SUPPORTED_LANGUAGES.get(language, language),
+        glossary=glossary.instruction_for(language),
+    )
+    payload = json.dumps(
+        {"summary": guidance.summary, "claims": [{"id": i, "text": t} for i, t in enumerate(texts)]},
+        ensure_ascii=False,
+    )
+    future = GUIDANCE_EXECUTOR.submit(
+        adapter.complete,
+        model=registry.for_role(ModelRole.TRANSLATOR, language=language),
+        system=system,
+        messages=[{"role": "user", "content": [{"type": "text", "text": payload}]}],
+        output_schema=None,
+        max_tokens=MAX_TRANSLATION_TOKENS,
+    )
+    try:
+        completion = future.result(timeout=timeout_seconds)
+    except FutureTimeoutError:
+        future.cancel()
+        logger.warning("guidance translation timed out after %.1fs; dropping guidance.", timeout_seconds)
+        return None
+    except Exception as error:
+        logger.warning("guidance translation failed; dropping guidance. error=%s", type(error).__name__)
+        return None
+    parsed = _parse_translation(completion.text, frozenset(range(len(texts))))
+    if parsed is None or not parsed[0].strip():
+        return None
+    summary, text_by_id = parsed
+    step_count = len(guidance.steps)
+    return Guidance(
+        summary=summary,
+        steps=tuple(
+            step.model_copy(update={"text": text_by_id[i]}) for i, step in enumerate(guidance.steps)
+        ),
+        contacts=guidance.contacts,
+        ask_a_lawyer=tuple(text_by_id[step_count + i] for i in range(len(guidance.ask_a_lawyer))),
     )

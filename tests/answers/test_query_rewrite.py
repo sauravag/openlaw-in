@@ -63,7 +63,7 @@ def test_the_schema_is_strict() -> None:
     assert QUERY_REWRITE_SCHEMA["required"] == ["queries"]
     queries = QUERY_REWRITE_SCHEMA["properties"]["queries"]
     assert queries["minItems"] == 1
-    assert queries["maxItems"] == MAX_REWRITE_QUERIES == 3
+    assert queries["maxItems"] == MAX_REWRITE_QUERIES == 4
 
 
 def test_strips_whitespace_and_drops_repeats_of_the_question() -> None:
@@ -99,7 +99,7 @@ def test_the_warning_never_logs_the_question_text(caplog) -> None:
         json.dumps({"other": ["speedy disposal"]}),
         _reply([]),
         _reply("speedy disposal"),
-        _reply(["a", "b", "c", "d"]),
+        _reply(["a", "b", "c", "d", "e"]),
         _reply(["speedy disposal", 7]),
         _reply(["   "]),
         _reply(["x" * 1_000]),
@@ -175,3 +175,31 @@ def test_a_first_turn_sends_only_the_question() -> None:
     assert adapter.calls[0]["messages"] == [
         {"role": "user", "content": [{"type": "text", "text": QUESTION}]}
     ]
+
+
+# --- Two-part answers plan, Task 1: issue-spotting may name the law --------
+
+
+def test_up_to_four_queries_are_kept() -> None:
+    from openlaw.answers.query_rewrite import MAX_REWRITE_QUERIES, QUERY_REWRITE_SCHEMA
+
+    four = ["notice of appearance", "attendance of witnesses", "arrest memo", "right to counsel"]
+    adapter = StubAdapter([_reply(four)])
+
+    assert MAX_REWRITE_QUERIES == 4
+    assert QUERY_REWRITE_SCHEMA["properties"]["queries"]["maxItems"] == 4
+    assert rewrite_query(QUESTION, adapter, ModelRegistry()) == tuple(four)
+
+
+def test_the_prompt_allows_naming_likely_acts_and_sections() -> None:
+    from openlaw.answers.query_rewrite import REWRITE_SYSTEM_PROMPT
+
+    assert "name the Act, section or landmark case" in REWRITE_SYSTEM_PROMPT
+    assert "search text only" in REWRITE_SYSTEM_PROMPT
+    assert "Do not answer the question" in REWRITE_SYSTEM_PROMPT
+
+
+def test_rewrite_timeout_is_eight_seconds() -> None:
+    from openlaw.answers.query_rewrite import REWRITE_TIMEOUT_SECONDS
+
+    assert REWRITE_TIMEOUT_SECONDS == 8.0

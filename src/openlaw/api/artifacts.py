@@ -65,9 +65,11 @@ from sqlalchemy.orm import Session
 
 from openlaw.api.refusal import EXTRACTION_REFUSAL_KEYS, raise_refusal
 from openlaw.api.routes import caller_owner, free_caller, stored_provider_key
+from openlaw.answers.guidance import Guidance
 from openlaw.api.schemas import (
     ConversationDocumentCard,
     ConversationTurnCard,
+    guidance_card,
     ConversationView,
     DocumentCitationCard,
     DocumentSummary,
@@ -88,6 +90,7 @@ from openlaw.db.conversations import (
     create_conversation,
     delete_conversation,
     find_owned_conversation,
+    load_guidance,
     load_history,
 )
 from openlaw.db.models import Document
@@ -485,6 +488,7 @@ def read_conversation(
     with session_factory() as session:
         try:
             turns = load_history(session, conversation_id, owner)
+            guidance = load_guidance(session, conversation_id, owner)
         except AccessDenied:
             raise_refusal("not_found")
         documents = list_conversation_documents(session, conversation_id, owner)
@@ -493,7 +497,8 @@ def read_conversation(
     return ConversationView(
         conversation_id=conversation_id,
         turns=tuple(
-            _turn_card(index, turn, filenames) for index, turn in enumerate(turns)
+            _turn_card(index, turn, filenames, guidance[index])
+            for index, turn in enumerate(turns)
         ),
         documents=tuple(
             _document_card(document, notice) for document in documents
@@ -523,7 +528,10 @@ def _document_card(
 
 
 def _turn_card(
-    index: int, turn: HistoryTurn, filenames: dict[str, str]
+    index: int,
+    turn: HistoryTurn,
+    filenames: dict[str, str],
+    guidance: Guidance | None = None,
 ) -> ConversationTurnCard:
     """Render one stored turn through the same renderers a live turn uses.
 
@@ -565,6 +573,7 @@ def _turn_card(
         helplines=crisis_card_helplines(crisis, turn.language),
         is_answerable=bool(turn.claims) or crisis is not None,
         document_citations=_replayed_citations(turn, filenames),
+        guidance=guidance_card(guidance, turn.language),
     )
 
 

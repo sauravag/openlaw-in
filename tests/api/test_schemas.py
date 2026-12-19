@@ -495,3 +495,47 @@ def test_text_that_merely_resembles_an_id_is_left_alone() -> None:
     claims = (Claim(text="Section 13(2) of the Act (as amended in 2016) applies.", chunk_ids=("acts_s13",)),)
 
     assert render_claim_answer(claims, "en") == "Section 13(2) of the Act (as amended in 2016) applies."
+
+
+# --- Two-part answers plan, Task 6: guidance on the wire --------------------
+
+from openlaw.answers.guidance import Guidance, GuidanceStep  # noqa: E402
+
+_GUIDANCE = Guidance(
+    summary="Ask for a written notice.",
+    steps=(GuidanceStep(text="Ask the officers for it in writing.", claim_refs=(1,)),),
+    contacts=("legal_aid", "cyber_crime"),
+    ask_a_lawyer=("Can they question him at home?",),
+)
+
+
+def _a_source() -> Source:
+    return Source(chunk_id="s1", source_url="https://www.indiacode.nic.in/x", kind=ChunkKind.PROVISION)
+
+
+def test_guidance_reaches_the_client_with_contacts_resolved() -> None:
+    localised = _localised_with(_a_source()).model_copy(update={"guidance": _GUIDANCE})
+
+    guidance = to_response(localised, "v1", 5, conversation_id="c-1").guidance
+
+    assert guidance.summary == "Ask for a written notice."
+    assert guidance.steps[0].claim_refs == (1,)
+    assert guidance.ask_a_lawyer == ["Can they question him at home?"]
+    assert [(c.label, c.phone, c.url) for c in guidance.contacts] == [
+        ("Free legal aid (NALSA)", "15100", None),
+        ("Cyber crime helpline", "1930", "https://cybercrime.gov.in"),
+    ]
+
+
+def test_guidance_contacts_are_labelled_in_hindi_for_a_hindi_answer() -> None:
+    localised = _localised_with(_a_source()).model_copy(update={"guidance": _GUIDANCE, "language": "hi"})
+
+    contacts = to_response(localised, "v1", 5, conversation_id="c-1").guidance.contacts
+
+    assert contacts[0].label == "मुफ़्त कानूनी सहायता (NALSA)"
+
+
+def test_an_answer_without_guidance_sends_null() -> None:
+    payload = to_response(_localised_with(_a_source()), "v1", 5, conversation_id="c-1").model_dump(mode="json")
+
+    assert payload["guidance"] is None

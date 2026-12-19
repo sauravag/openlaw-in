@@ -569,11 +569,12 @@ def test_production_app_builds_a_working_app_without_touching_qdrant_or_neo4j(
     def _fake_answer_in_conversation(
         question, retriever, adapter, registry, glossary, *,
         history, document_excerpts, document_crisis, state, language,
+        with_guidance,
     ):
         seen.update(
             question=question, retriever=retriever, state=state, language=language,
             history=history, document_excerpts=document_excerpts,
-            document_crisis=document_crisis,
+            document_crisis=document_crisis, with_guidance=with_guidance,
         )
         return "sentinel-answer"
 
@@ -596,6 +597,8 @@ def test_production_app_builds_a_working_app_without_touching_qdrant_or_neo4j(
         assert isinstance(seen["retriever"], deps_module.QdrantGraphRetriever)
         assert seen["history"] == ()
         assert seen["document_crisis"] is None
+        # Two-part answers: production always asks for "What you can do".
+        assert seen["with_guidance"] is True
 
         with app.state.session_factory() as session:
             assert session.is_active
@@ -629,7 +632,8 @@ def test_production_answer_fn_runs_a_turn_on_the_llm_it_is_given(monkeypatch) ->
     seen: list[tuple] = []
 
     def _fake(question, retriever, adapter, registry, glossary, *,
-              history, document_excerpts, document_crisis, state, language):
+              history, document_excerpts, document_crisis, state, language,
+              with_guidance):
         seen.append((adapter, registry))
         return "sentinel"
 

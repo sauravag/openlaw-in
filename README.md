@@ -71,6 +71,40 @@ Procedure, the medical examination requirement, the 24-hour limit under Section
 holding that grounds of arrest must be given in
 writing.](docs/images/mode-a-answer-arrest.png)
 
+### Two parts: what you can do, then what the law says
+
+Every answered question now has two parts, in this order (after any crisis
+helplines, which always come first):
+
+1. **What you can do** — a short read of the person's position, up to six
+   practical steps, who can help, and questions to ask a lawyer. It is
+   labelled *"Practical guidance, not legal advice."*
+2. **What the law says** — the cited answer described above, unchanged.
+
+The first part is the only model prose on the page that is not validated
+against a source, so it is boxed in (`openlaw.answers.guidance`,
+`openlaw.answers.guidance_guard`):
+
+- It is written only from the answer's already-validated claims and the
+  person's question, and points at the law by claim number rather than
+  stating it.
+- A guard removes any step or lawyer question that names a section, Act,
+  case, penalty, amount, phone number, link or email — in English and, after
+  translation, again in Hindi (digits in any script are caught). Other
+  languages rely on the digit, link and email checks only.
+- Contacts are named by key and rendered from a vetted table
+  (`openlaw.answers.contacts`), each checked against an official government
+  page; the model never writes a number.
+- It never blocks an answer: on any failure the answer is shown exactly as
+  before. A crisis turn with no legal answer gets none. It costs one extra
+  generator call per answered question, and a translation call for non-English
+  answers.
+
+Before searching, the issue-spotting step may also name the Act, section or
+landmark case a lawyer would look up — as search text only; it never reaches
+the answer. `scripts/guidance_smoke.py` runs real questions end to end and
+fails if any answered question lacks guidance or any guidance names law.
+
 ### Where it comes from
 
 Every answer ends with the sources it was built from, each one a link to the

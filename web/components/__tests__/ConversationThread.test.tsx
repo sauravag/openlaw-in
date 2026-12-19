@@ -263,4 +263,37 @@ describe('ConversationThread', () => {
     expect(region).toHaveTextContent('lease.pdf')
     expect(region).toHaveTextContent('2')
   })
+
+  it('replays a restored turn with its guidance before its answer', () => {
+    render(
+      <ConversationThread
+        turns={[
+          turn({
+            outcome: {
+              kind: 'replay',
+              data: {
+                turn_index: 0,
+                question: 'How much notice?',
+                answer: 'Notice must be one month.',
+                document_answer: null,
+                language: 'en',
+                guidance: {
+                  summary: 'Ask for notice in writing.',
+                  steps: [],
+                  contacts: [],
+                  ask_a_lawyer: [],
+                },
+              },
+            },
+          }),
+        ]}
+        language="en"
+      />,
+    )
+
+    const doing = screen.getByRole('heading', { name: 'What you can do' })
+    const answerText = screen.getByText('Notice must be one month.')
+    expect(doing.compareDocumentPosition(answerText) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
 })
+
