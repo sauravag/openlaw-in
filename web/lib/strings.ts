@@ -283,7 +283,6 @@ const EN: UIStrings = {
   crisisHeading: "Help is available right now",
   welcomeHeading: "What this is",
   welcomePoints: [
-    "Free to use, with no account and no sign-in.",
     "Every answer is built only from law we can cite, and every source is a link you can open yourself.",
     "It is not a lawyer and cannot give legal advice. For that, free legal aid is available on 15100.",
   ],
@@ -451,7 +450,6 @@ const HI: UIStrings = {
   crisisHeading: "मदद अभी उपलब्ध है",
   welcomeHeading: "यह क्या है",
   welcomePoints: [
-    "इस्तेमाल पूरी तरह मुफ़्त — न खाता चाहिए, न लॉगिन।",
     "हर उत्तर सिर्फ़ उसी कानून से बनता है जिसका हवाला दिया जा सके, और हर स्रोत एक लिंक है जिसे आप खुद खोल सकते हैं।",
     "यह वकील नहीं है और कानूनी सलाह नहीं दे सकता। उसके लिए 15100 पर निःशुल्क कानूनी सहायता उपलब्ध है।",
   ],
