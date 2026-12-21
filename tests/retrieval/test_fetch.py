@@ -50,6 +50,17 @@ class _FakeResponse:
         return {"result": self._points}
 
 
+class _FakeScrollResponse:
+    def __init__(self, points: list[dict[str, Any]]) -> None:
+        self._points = points
+
+    def raise_for_status(self) -> None:
+        return None
+
+    def json(self) -> dict[str, Any]:
+        return {"result": {"points": self._points, "next_page_offset": None}}
+
+
 class _FakeClient:
     """Records every request; answers from canned per-collection points.
 
@@ -62,9 +73,11 @@ class _FakeClient:
         self,
         points_by_collection: dict[str, list[dict[str, Any]]],
         unreachable_collections: frozenset[str] = frozenset(),
+        scroll_points_by_collection: dict[str, list[dict[str, Any]]] | None = None,
     ) -> None:
         self._points_by_collection = points_by_collection
         self._unreachable_collections = unreachable_collections
+        self._scroll_points_by_collection = scroll_points_by_collection or {}
         self.requests: list[tuple[str, dict[str, Any]]] = []
         self.methods_called: set[str] = set()
 
@@ -74,6 +87,15 @@ class _FakeClient:
         for collection in self._unreachable_collections:
             if collection in url:
                 raise ConnectionError(f"connection refused: {collection}")
+        if url.endswith("/points/scroll"):
+            # Qdrant's scroll shape: {"result": {"points": [...]}}, filtered
+            # here by the `chunk_id` match the request carries.
+            wanted = set(json["filter"]["must"][0]["match"]["any"])
+            for collection, points in self._scroll_points_by_collection.items():
+                if collection in url:
+                    hits = [p for p in points if p["payload"]["chunk_id"] in wanted]
+                    return _FakeScrollResponse(hits)
+            return _FakeScrollResponse([])
         for collection, points in self._points_by_collection.items():
             if collection in url:
                 return _FakeResponse(points)
@@ -428,3 +450,59 @@ def test_carried_statutes_and_supreme_court_judgments_always_bind() -> None:
         "a1": Authority.BINDING,
         "s1": Authority.BINDING,
     }
+
+
+# --- Statutes restored from the published dataset carry the dataset's own
+# numeric point ids, not point_id(chunk_id); resolve those by chunk_id. ----
+
+
+def _dataset_point(chunk_id: str, numeric_id: int = 893904376999538852) -> dict[str, Any]:
+    point = _point(chunk_id)
+    point["id"] = numeric_id
+    return point
+
+
+def _scrolls(client: _FakeClient) -> list[tuple[str, dict[str, Any]]]:
+    return [(url, body) for url, body in client.requests if url.endswith("/points/scroll")]
+
+
+def test_a_statute_stored_under_a_dataset_id_resolves_by_its_chunk_id() -> None:
+    client = _FakeClient({}, scroll_points_by_collection={ACTS_INDIA_V1: [_dataset_point("IND_central_20099_s179")]})
+
+    result = fetch_chunks_by_id(client, _QDRANT_URL, ("IND_central_20099_s179",))
+
+    assert [chunk.chunk_id for chunk in result] == ["IND_central_20099_s179"]
+    assert result[0].authority is Authority.BINDING
+
+
+def test_the_fallback_asks_once_for_only_the_missing_ids_and_only_in_statutes() -> None:
+    client = _FakeClient(
+        {SC_COLLECTION: [_point("sc:found")]},
+        scroll_points_by_collection={ACTS_INDIA_V1: [_dataset_point("act:a", 1), _dataset_point("act:b", 2)]},
+    )
+
+    result = fetch_chunks_by_id(client, _QDRANT_URL, ("act:a", "sc:found", "act:b"))
+
+    assert [chunk.chunk_id for chunk in result] == ["act:a", "sc:found", "act:b"]
+    scrolls = _scrolls(client)
+    assert len(scrolls) == 1
+    url, body = scrolls[0]
+    assert url == f"{_QDRANT_URL}/collections/{ACTS_INDIA_V1}/points/scroll"
+    assert sorted(body["filter"]["must"][0]["match"]["any"]) == ["act:a", "act:b"]
+    assert body["with_vector"] is False
+
+
+def test_no_fallback_request_when_every_id_resolved() -> None:
+    client = _FakeClient({ACTS_INDIA_V1: [_point("act:1")]})
+
+    fetch_chunks_by_id(client, _QDRANT_URL, ("act:1",))
+
+    assert _scrolls(client) == []
+
+
+def test_a_failed_fallback_never_raises_and_keeps_what_resolved() -> None:
+    client = _FakeClient({SC_COLLECTION: [_point("sc:found")]}, unreachable_collections=frozenset({ACTS_INDIA_V1}))
+
+    result = fetch_chunks_by_id(client, _QDRANT_URL, ("sc:found", "act:missing"))
+
+    assert [chunk.chunk_id for chunk in result] == ["sc:found"]
