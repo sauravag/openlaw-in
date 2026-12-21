@@ -118,6 +118,7 @@ from openlaw.answers.escalation import append_jsonl_records
 from openlaw.index.upsert import point_id
 from openlaw.retrieval.context import RetrievedChunk
 from openlaw.retrieval.search import (
+    ACTS_INDIA_V1,
     SEARCH_COLLECTIONS,
     authority_for,
     chunk_from_point,
@@ -264,4 +265,59 @@ def fetch_chunks_by_id(
                     update={"authority": authority_for(chunk, court_codes)}
                 )
 
+    missing = [chunk_id for chunk_id in dict.fromkeys(chunk_ids) if chunk_id not in resolved]
+    if missing:
+        for point in _scroll_by_chunk_id(client, qdrant_url, ACTS_INDIA_V1, missing, on_failure):
+            chunk = chunk_from_point(point)
+            if chunk is not None and chunk.chunk_id not in resolved:
+                resolved[chunk.chunk_id] = chunk.model_copy(
+                    update={"authority": authority_for(chunk, court_codes)}
+                )
+
     return tuple(resolved[chunk_id] for chunk_id in chunk_ids if chunk_id in resolved)
+
+
+def _scroll_by_chunk_id(
+    client: Any,
+    qdrant_url: str,
+    collection: str,
+    chunk_ids: list[str],
+    on_failure: OnFailure | None = None,
+) -> list[dict[str, Any]]:
+    """Return the points in `collection` whose payload `chunk_id` is one of
+    `chunk_ids`, in one filtered scroll.
+
+    Statutes restored from the published dataset (`scripts/fetch_corpus.py`)
+    keep the dataset's own numeric point ids, not `point_id(chunk_id)`, so the
+    id retrieve above misses every one of them: a provision that search had
+    just returned could not be re-fetched by the very id search gave it
+    (MCP `get_document`, and statutes carried into a follow-up turn). Only
+    the statutes collection is scanned: it is small enough that an unindexed
+    filter takes about a second, where the High Court collection is not.
+    Never raises, like `_retrieve_from_collection`.
+    """
+    try:
+        response = client.post(
+            f"{qdrant_url}/collections/{collection}/points/scroll",
+            json={
+                "filter": {"must": [{"key": "chunk_id", "match": {"any": chunk_ids}}]},
+                "limit": len(chunk_ids),
+                "with_payload": True,
+                "with_vector": False,
+            },
+            timeout=30,
+        )
+        response.raise_for_status()
+        return list(response.json()["result"]["points"])
+    except Exception as error:  # noqa: BLE001 -- must never raise, as above.
+        logger.error(
+            "[carried-chunks] chunk_id lookup failed for collection %s (%d id(s) "
+            "requested): %s: %s",
+            collection,
+            len(chunk_ids),
+            type(error).__name__,
+            error,
+        )
+        if on_failure is not None:
+            on_failure(build_carried_fetch_failure_event(collection, chunk_ids, error))
+        return []
